@@ -33,7 +33,8 @@ const DETAILED_ITEMS = [
   'Funding scenarios, compliance matrix, risk register & Gantt plan',
 ];
 
-const formatCrores = (val) => `₹${(Number(val || 0) / 10000000).toFixed(2)} Cr`;
+const formatCrores = (val: number | string | null | undefined) =>
+  `₹${(Number(val ?? 0) / 10000000).toFixed(2)} Cr`;
 
 export default function AiDprGeneratorPage() {
   const { profile, dprTier, setDprTier, staleFlags } = useHospitalStore();
