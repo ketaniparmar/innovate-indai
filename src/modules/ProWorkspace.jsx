@@ -1,6 +1,5 @@
 'use client';
-import NabhReadinessCenter from './NabhReadinessCenter';
-import FireStatutoryTracker from './FireStatutoryTracker';
+
 import React, { useState, useMemo } from 'react';
 import {
   LayoutDashboard,
@@ -12,9 +11,8 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowUpRight,
-  Layers,
   Landmark,
-  Users,
+  Flame,
   Clock,
   Briefcase,
   Wallet,
@@ -27,6 +25,8 @@ import MissionControl from './MissionControl';
 import FinancialWarRoom from './FinancialWarRoom';
 import AIConsultant from './AIConsultant';
 import SmartBOQ from './SmartBOQ';
+import NabhReadinessCenter from './NabhReadinessCenter';
+import FireStatutoryTracker from './FireStatutoryTracker';
 
 const CORPORATE_URL = 'https://www.hospitalprojectconsultancy.com';
 
@@ -64,17 +64,6 @@ const DPR_14_SECTIONS = [
   '14. Subsidies & Tax Incentives',
 ];
 
-const STATUTORY_LICENSES = [
-  { name: 'Fire Department NOC', group: 'Mandatory Pre-Op', status: 'Required' },
-  { name: 'Pollution Control (SPCB / GPCB)', group: 'Mandatory Pre-Op', status: 'Required' },
-  { name: 'Clinical Establishment Registration', group: 'Mandatory Pre-Op', status: 'Required' },
-  { name: 'Bio-Medical Waste (BMW) Auth.', group: 'Mandatory Pre-Op', status: 'Required' },
-  { name: 'AERB (X-Ray / CT / Cath Lab)', group: 'Modality License', status: 'Conditional' },
-  { name: 'PCPNDT (Ultrasound / Imaging)', group: 'Modality License', status: 'Conditional' },
-  { name: 'Pharmacy Drug License (FDA)', group: 'Modality License', status: 'Required' },
-  { name: 'Blood Storage / Blood Bank NOC', group: 'Modality License', status: 'Conditional' },
-];
-
 const formatCrores = (value) => {
   const num = Number(value);
   if (!num || Number.isNaN(num)) return '—';
@@ -83,7 +72,8 @@ const formatCrores = (value) => {
 };
 
 export default function ProWorkspace({ project }) {
-  const [activeTab, setActiveTab] = useState('simulator');
+  const [activeTab, setActiveTab] = useState('mission_control');
+  const [complianceSubTab, setComplianceSubTab] = useState('nabh'); // 'nabh' | 'fire'
 
   const beds = Number(project?.inputs?.beds) || 100;
   const speciality = project?.inputs?.speciality || 'Multispeciality';
@@ -97,7 +87,9 @@ export default function ProWorkspace({ project }) {
   const [year1Occ, setYear1Occ] = useState(55);
   const [promoterEquityPct, setPromoterEquityPct] = useState(30);
   const [interestRate, setInterestRate] = useState(9.25);
-  const [arpob, setArpob] = useState(beds <= 49 ? 10000 : beds <= 149 ? 15000 : 21000);
+  const [arpob, setArpob] = useState(
+    beds <= 49 ? 10000 : beds <= 149 ? 15000 : 21000
+  );
 
   // Live Financial, Bankability & Chief Systems Audit Engine
   const intelligence = useMemo(() => {
@@ -116,7 +108,6 @@ export default function ProWorkspace({ project }) {
     const equityAmount = totalCapex * (promoterEquityPct / 100);
     const loanAmount = Math.max(0, totalCapex - equityAmount);
 
-    // 10-year standard amortization EMI calculation
     const monthlyRate = interestRate / 100 / 12;
     const totalMonths = 120;
     const monthlyEmi =
@@ -129,7 +120,7 @@ export default function ProWorkspace({ project }) {
     const dscr = annualEmi > 0 ? annualEbitda / annualEmi : 9.99;
     const year1NetCashflow = annualEbitda - annualEmi;
 
-    // 0-100 Bank Loan Approval Score (2026 Indian hospital lending norms)
+    // 0-100 Bank Loan Approval Score
     let loanScore = 20;
     if (promoterEquityPct >= 30) loanScore += 25;
     else if (promoterEquityPct >= 25) loanScore += 18;
@@ -148,8 +139,11 @@ export default function ProWorkspace({ project }) {
       40,
       Math.min(96, Math.round(100 - Math.abs(55 - year1Occ) * 0.9))
     );
-    const planningScore = nabhSpacePass ? 94 : Math.max(48, Math.round((sqFtPerBed / minNormSqFtPerBed) * 90));
-    const financialScore = dscr >= 1.35 ? 93 : dscr >= 1.25 ? 82 : dscr >= 1.0 ? 64 : 42;
+    const planningScore = nabhSpacePass
+      ? 94
+      : Math.max(48, Math.round((sqFtPerBed / minNormSqFtPerBed) * 90));
+    const financialScore =
+      dscr >= 1.35 ? 93 : dscr >= 1.25 ? 82 : dscr >= 1.0 ? 64 : 42;
     const nabhScore = nabhSpacePass ? 92 : 58;
     const overallAuditScore = Math.round(
       (feasibilityScore + planningScore + financialScore + nabhScore) / 4
@@ -199,13 +193,7 @@ export default function ProWorkspace({ project }) {
       });
     }
 
-    const icuBeds = Math.max(4, Math.round(beds * 0.2));
-    const modularOts = Math.max(1, Math.ceil(beds / 35));
-    const nursingFte = Math.ceil(beds * 1.5);
-    const doctorsFte = Math.ceil(beds * 0.2);
-    const paramedicalFte = Math.ceil(beds * 0.5);
-    const adminFte = Math.ceil(beds * 0.8);
-
+    const totalFte = Math.ceil(beds * 3);
     const syndicationRoute =
       loanAmount >= 500000000
         ? 'Multi-Bank Lead Consortium (₹50 Cr+)'
@@ -216,7 +204,6 @@ export default function ProWorkspace({ project }) {
       sqFtPerBed,
       nabhSpacePass,
       areaShortfall,
-      annualRevenue,
       annualEbitda,
       equityAmount,
       loanAmount,
@@ -230,13 +217,7 @@ export default function ProWorkspace({ project }) {
       nabhScore,
       overallAuditScore,
       risks,
-      icuBeds,
-      modularOts,
-      nursingFte,
-      doctorsFte,
-      paramedicalFte,
-      adminFte,
-      totalFte: nursingFte + doctorsFte + paramedicalFte + adminFte,
+      totalFte,
       syndicationRoute,
     };
   }, [beds, totalCapex, stressArea, year1Occ, promoterEquityPct, interestRate, arpob]);
@@ -312,7 +293,7 @@ export default function ProWorkspace({ project }) {
 
       {/* 2. MAIN WORKSPACE COLUMN */}
       <div className="flex-1 flex flex-col min-w-0 bg-[#F4F6F9]">
-        {/* COMMAND HEADER (TELEMETRY READOUTS — NO EXPORT BUTTON) */}
+        {/* COMMAND HEADER */}
         <header className="bg-[#0A0F1C] text-white border-b border-slate-800 px-5 sm:px-8 py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shrink-0">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -399,9 +380,7 @@ export default function ProWorkspace({ project }) {
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="max-w-[1400px] mx-auto">
             {activeTab === 'mission_control' && (
-              <div className="bg-[#0F172A] text-white border border-slate-800 rounded-sm p-4 sm:p-6 shadow-sm">
-                <MissionControl project={project} />
-              </div>
+              <MissionControl project={project} onNavigateTab={setActiveTab} />
             )}
 
             {activeTab === 'simulator' && (
@@ -417,119 +396,55 @@ export default function ProWorkspace({ project }) {
               </div>
             )}
 
-            {activeTab === 'boq' && (
-              <div className="bg-[#0F172A] text-white border border-slate-800 rounded-sm p-4 sm:p-6 shadow-sm">
-                <SmartBOQ project={project} />
-              </div>
-            )}
+            {activeTab === 'boq' && <SmartBOQ project={project} />}
 
-            {/* TAB 4: CHIEF SYSTEMS AUDITOR & NABH 6TH EDITION MATRIX */}
+            {/* TAB 4: NABH 6TH EDITION + GUJARAT FIRE & STATUTORY + CHIEF SYSTEMS AUDITOR */}
             {activeTab === 'compliance' && (
               <div className="space-y-6">
-                {/* CHIEF SYSTEMS AUDITOR SCORE BANNER */}
-                <div className="bg-[#0A0F1C] text-white border border-slate-800 rounded-sm p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-sm">
-                  <div className="flex items-start gap-4">
-                    <div
-                      className={`w-16 h-16 rounded-sm border flex flex-col items-center justify-center shrink-0 ${
-                        intelligence.overallAuditScore >= 75
-                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
-                          : 'bg-amber-500/15 border-amber-500/40 text-amber-400'
-                      }`}
-                    >
-                      <span className="font-mono text-2xl font-bold leading-none">
-                        {intelligence.overallAuditScore}
-                      </span>
-                      <span className="font-mono text-[9px] uppercase tracking-widest mt-1 opacity-80">
-                        / 100
-                      </span>
-                    </div>
-                    <div>
-                      <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#C6A85A]">
-                        Chief Systems Auditor &bull; NABH 6th Edition
-                      </span>
-                      <h3 className="text-lg sm:text-xl font-bold tracking-tight mt-1">
-                        End-to-End Feasibility, Spatial &amp; Compliance Audit
-                      </h3>
-                      <p className="text-xs text-slate-400 mt-1 max-w-2xl leading-relaxed">
-                        Adjust built-up area below to verify NABH 6th Edition area norms
-                        (effective Jan 2025) and inspect automated clinical, financial, and
-                        statutory risk flags before commissioning final CAD drawings.
-                      </p>
-                    </div>
-                  </div>
-
-                  <a
-                    href={`${CORPORATE_URL}/contact?intent=nabh-audit`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-sm bg-[#00A8A8] text-[#0A0F1C] font-mono text-xs font-bold uppercase tracking-wider hover:bg-[#00c2c2] transition-colors shrink-0"
+                {/* SUB-TAB SWITCHER */}
+                <div className="bg-white border border-slate-200 rounded-sm p-2 flex flex-wrap items-center gap-2 shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => setComplianceSubTab('nabh')}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-sm font-mono text-xs font-bold uppercase tracking-wider transition-colors ${
+                      complianceSubTab === 'nabh'
+                        ? 'bg-[#0A0F1C] text-[#00A8A8]'
+                        : 'bg-[#F4F6F9] text-slate-600 hover:text-[#0A0F1C]'
+                    }`}
                   >
-                    <span>Book Red-Team Audit</span>
-                    <ArrowUpRight className="w-4 h-4" />
-                  </a>
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>NABH 6.0 Readiness</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setComplianceSubTab('fire')}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-sm font-mono text-xs font-bold uppercase tracking-wider transition-colors ${
+                      complianceSubTab === 'fire'
+                        ? 'bg-[#0A0F1C] text-[#C6A85A]'
+                        : 'bg-[#F4F6F9] text-slate-600 hover:text-[#0A0F1C]'
+                    }`}
+                  >
+                    <Flame className="w-4 h-4" />
+                    <span>Gujarat Fire &amp; Statutory</span>
+                  </button>
                 </div>
 
-                {/* 4-PILLAR SCORECARD */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                  {[
-                    { label: 'Feasibility Realism', score: intelligence.feasibilityScore },
-                    { label: 'Spatial & Zoning', score: intelligence.planningScore },
-                    { label: 'Financial Strength', score: intelligence.financialScore },
-                    { label: 'NABH 6.0 Readiness', score: intelligence.nabhScore },
-                  ].map((pillar) => (
-                    <div
-                      key={pillar.label}
-                      className="bg-white border border-slate-200 rounded-sm p-4 shadow-sm"
-                    >
-                      <span className="block font-mono text-[10px] uppercase tracking-wider text-slate-500">
-                        {pillar.label}
-                      </span>
-                      <div className="mt-2 flex items-baseline justify-between">
-                        <span
-                          className={`font-mono text-2xl font-bold ${
-                            pillar.score >= 80
-                              ? 'text-emerald-700'
-                              : pillar.score >= 60
-                                ? 'text-amber-600'
-                                : 'text-rose-700'
-                          }`}
-                        >
-                          {pillar.score}%
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 bg-slate-100 rounded-sm overflow-hidden mt-3">
-                        <div
-                          className={`h-full ${
-                            pillar.score >= 80
-                              ? 'bg-emerald-600'
-                              : pillar.score >= 60
-                                ? 'bg-amber-500'
-                                : 'bg-rose-600'
-                          }`}
-                          style={{ width: `${pillar.score}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                {complianceSubTab === 'nabh' ? (
+                  <NabhReadinessCenter project={project} />
+                ) : (
+                  <FireStatutoryTracker project={project} />
+                )}
 
-                {/* INTERACTIVE BUILT-UP AREA COMPLIANCE CHECKER */}
-                <div className="bg-white border border-slate-200 rounded-sm p-5 sm:p-6 shadow-sm">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                {/* CHIEF SYSTEMS AUDITOR SUMMARY */}
+                <div className="bg-white border border-slate-200 rounded-sm p-5 sm:p-6 shadow-sm space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-[#0A0F1C]">
-                        Built-Up Area Stress Check ({beds} Beds)
+                      <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#008080] font-semibold">
+                        Chief Systems Auditor
+                      </span>
+                      <h4 className="text-base font-bold text-[#0A0F1C]">
+                        Built-Up Area Stress Check &amp; Risk Matrix ({beds} Beds)
                       </h4>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Current allocation:{' '}
-                        <strong className="font-mono text-[#0A0F1C]">
-                          {Math.round(intelligence.sqFtPerBed)} sq.ft/bed
-                        </strong>{' '}
-                        &bull; Recommended minimum:{' '}
-                        <strong className="font-mono text-[#008080]">
-                          {intelligence.minNormSqFtPerBed} sq.ft/bed
-                        </strong>
-                      </p>
                     </div>
                     <span
                       className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-sm font-mono text-[10px] font-bold uppercase tracking-wider ${
@@ -551,53 +466,42 @@ export default function ProWorkspace({ project }) {
                       )}
                     </span>
                   </div>
-                  <input
-                    type="range"
-                    min={Math.max(15000, beds * 450)}
-                    max={Math.max(120000, beds * 1800)}
-                    step={2500}
-                    value={stressArea}
-                    onChange={(e) => setStressArea(Number(e.target.value))}
-                    aria-label="Built-up area sq.ft"
-                    className="w-full h-2 bg-slate-200 rounded-sm appearance-none cursor-pointer accent-[#00A8A8]"
-                  />
-                  <div className="flex justify-between font-mono text-[10px] text-slate-500 mt-2">
-                    <span>Compact</span>
-                    <span className="font-bold text-[#0A0F1C]">
-                      {stressArea.toLocaleString('en-IN')} sq.ft Total Built-Up
-                    </span>
-                    <span>Tertiary / Teaching</span>
-                  </div>
-                </div>
 
-                {/* RISK IDENTIFICATION MATRIX */}
-                <div className="bg-white border border-slate-200 rounded-sm overflow-hidden shadow-sm">
-                  <div className="px-5 py-4 bg-[#0A0F1C] text-white flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <ShieldAlert className="w-4 h-4 text-[#C6A85A]" />
-                      <h4 className="font-mono text-xs font-bold uppercase tracking-wider">
-                        Risk Identification Matrix
-                      </h4>
+                  <div>
+                    <input
+                      type="range"
+                      min={Math.max(15000, beds * 450)}
+                      max={Math.max(120000, beds * 1800)}
+                      step={2500}
+                      value={stressArea}
+                      onChange={(e) => setStressArea(Number(e.target.value))}
+                      aria-label="Built-up area sq.ft"
+                      className="w-full h-2 bg-slate-200 rounded-sm appearance-none cursor-pointer accent-[#00A8A8]"
+                    />
+                    <div className="flex justify-between font-mono text-[10px] text-slate-500 mt-1.5">
+                      <span>{Math.round(intelligence.sqFtPerBed)} sq.ft/bed current</span>
+                      <span className="font-bold text-[#0A0F1C]">
+                        {stressArea.toLocaleString('en-IN')} sq.ft Total
+                      </span>
+                      <span>Min. {intelligence.minNormSqFtPerBed} sq.ft/bed</span>
                     </div>
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-                      {intelligence.risks.length} Flag{intelligence.risks.length > 1 ? 's' : ''}
-                    </span>
                   </div>
-                  <div className="overflow-x-auto">
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-sm">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="bg-[#F4F6F9] border-b border-slate-200 font-mono text-[10px] uppercase tracking-wider text-slate-500">
-                          <th className="py-3 px-4">Severity</th>
-                          <th className="py-3 px-4">Identified Risk</th>
-                          <th className="py-3 px-4">Auditor Guidance</th>
+                          <th className="py-2.5 px-4">Severity</th>
+                          <th className="py-2.5 px-4">Identified Risk</th>
+                          <th className="py-2.5 px-4">Auditor Guidance</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
                         {intelligence.risks.map((risk, idx) => (
                           <tr key={idx}>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
+                            <td className="py-3 px-4 whitespace-nowrap">
                               <span
-                                className={`inline-block px-2.5 py-0.5 rounded-sm font-mono text-[10px] font-bold uppercase tracking-wider ${
+                                className={`inline-block px-2 py-0.5 rounded-sm font-mono text-[10px] font-bold uppercase ${
                                   risk.severity === 'High'
                                     ? 'bg-rose-100 text-rose-800'
                                     : risk.severity === 'Medium'
@@ -608,122 +512,14 @@ export default function ProWorkspace({ project }) {
                                 {risk.severity}
                               </span>
                             </td>
-                            <td className="py-3.5 px-4 font-bold text-[#0A0F1C]">
+                            <td className="py-3 px-4 font-bold text-[#0A0F1C]">
                               {risk.title}
                             </td>
-                            <td className="py-3.5 px-4 text-slate-600 leading-relaxed">
-                              {risk.note}
-                            </td>
+                            <td className="py-3 px-4 text-slate-600">{risk.note}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
-                  </div>
-                </div>
-
-                {/* NABH 6TH EDITION INFRASTRUCTURE & STAFFING SPECS */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                  <div className="bg-white border border-slate-200 rounded-sm p-5 sm:p-6 shadow-sm">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-[#0A0F1C] flex items-center gap-2 mb-4">
-                      <Layers className="w-4 h-4 text-[#00A8A8]" />
-                      Core NABH 6th Edition Engineering Specs
-                    </h4>
-                    <div className="space-y-2.5 text-xs">
-                      {[
-                        {
-                          title: 'Stretcher Lifts & Vertical Flow',
-                          spec: 'Min. 1.5m × 2.0m (15-passenger) dedicated patient + service lift separation.',
-                        },
-                        {
-                          title: 'Clinical Corridors & Fire Ramps',
-                          spec: 'Min. 2.4m (8 ft) clinical corridors; 1:12 gradient ramp & 2m fire stairs.',
-                        },
-                        {
-                          title: 'Modular OTs, ICU & Isolation HVAC',
-                          spec: `${intelligence.modularOts} Modular OT(s) with 0.3μm HEPA + positive pressure; negative-pressure isolation room.`,
-                        },
-                        {
-                          title: 'MGPS & Digital Health (ABDM/EMR)',
-                          spec: 'HTM 02-01 / NFPA 99 manifold redundancy + ABDM-ready EMR & antimicrobial stewardship logs.',
-                        },
-                      ].map((row) => (
-                        <div
-                          key={row.title}
-                          className="p-3.5 rounded-sm bg-[#F4F6F9] border border-slate-200"
-                        >
-                          <div className="font-bold text-[#0A0F1C]">{row.title}</div>
-                          <div className="text-slate-600 mt-0.5 leading-relaxed">
-                            {row.spec}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="bg-white border border-slate-200 rounded-sm p-5 sm:p-6 shadow-sm flex flex-col justify-between">
-                    <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-[#0A0F1C] flex items-center gap-2 mb-4">
-                        <Users className="w-4 h-4 text-[#C6A85A]" />
-                        Compulsory Roles &amp; Statutory License Matrix
-                      </h4>
-
-                      <div className="grid grid-cols-2 gap-2.5 mb-4">
-                        <div className="p-3 rounded-sm bg-[#F4F6F9] border border-slate-200">
-                          <span className="block font-mono text-[9px] uppercase text-slate-500">
-                            Nursing Corps (1:1 ICU)
-                          </span>
-                          <span className="block font-mono text-base font-bold text-[#0A0F1C] mt-0.5">
-                            {intelligence.nursingFte} FTE
-                          </span>
-                        </div>
-                        <div className="p-3 rounded-sm bg-[#F4F6F9] border border-slate-200">
-                          <span className="block font-mono text-[9px] uppercase text-slate-500">
-                            Doctors &amp; Specialists
-                          </span>
-                          <span className="block font-mono text-base font-bold text-[#0A0F1C] mt-0.5">
-                            {intelligence.doctorsFte} FTE
-                          </span>
-                        </div>
-                        <div className="p-3 rounded-sm bg-[#F4F6F9] border border-slate-200">
-                          <span className="block font-mono text-[9px] uppercase text-slate-500">
-                            Paramedical &amp; Techs
-                          </span>
-                          <span className="block font-mono text-base font-bold text-[#0A0F1C] mt-0.5">
-                            {intelligence.paramedicalFte} FTE
-                          </span>
-                        </div>
-                        <div className="p-3 rounded-sm bg-[#F4F6F9] border border-slate-200">
-                          <span className="block font-mono text-[9px] uppercase text-slate-500">
-                            QMR / ICO / FMS / Admin
-                          </span>
-                          <span className="block font-mono text-base font-bold text-[#0A0F1C] mt-0.5">
-                            {intelligence.adminFte} FTE
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {STATUTORY_LICENSES.map((lic) => (
-                          <div
-                            key={lic.name}
-                            className="px-3 py-2 rounded-sm bg-[#F4F6F9] border border-slate-200 flex items-center justify-between gap-2 text-[11px]"
-                          >
-                            <span className="font-semibold text-[#0A0F1C] truncate">
-                              {lic.name}
-                            </span>
-                            <span
-                              className={`font-mono text-[9px] uppercase font-bold shrink-0 ${
-                                lic.status === 'Required'
-                                  ? 'text-[#008080]'
-                                  : 'text-amber-700'
-                              }`}
-                            >
-                              {lic.status}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
                   </div>
                 </div>
               </div>
@@ -732,7 +528,6 @@ export default function ProWorkspace({ project }) {
             {/* TAB 5: BANK LOAN APPROVAL & FUNDING ENGINE */}
             {activeTab === 'funding' && (
               <div className="space-y-6">
-                {/* YEAR 1 SURVIVAL ALERT */}
                 <div
                   className={`p-5 sm:p-6 rounded-sm border flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm ${
                     intelligence.year1NetCashflow >= 0
@@ -759,7 +554,6 @@ export default function ProWorkspace({ project }) {
                       </p>
                     </div>
                   </div>
-
                   <div className="text-left md:text-right shrink-0">
                     <span className="block font-mono text-[10px] uppercase tracking-widest opacity-70">
                       Approval Probability
@@ -770,7 +564,6 @@ export default function ProWorkspace({ project }) {
                   </div>
                 </div>
 
-                {/* INTERACTIVE STRESS-TEST CONTROLS + CAPITAL STACK */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                   <div className="lg:col-span-5 bg-white border border-slate-200 rounded-sm p-5 sm:p-6 shadow-sm space-y-5">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-[#0A0F1C] flex items-center gap-2">
@@ -887,7 +680,6 @@ export default function ProWorkspace({ project }) {
                       </div>
                     </div>
 
-                    {/* SYNDICATION ROUTING CARD */}
                     <div className="bg-[#0A0F1C] text-white border border-slate-800 rounded-sm p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
                       <div>
                         <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#C6A85A]">
@@ -915,7 +707,6 @@ export default function ProWorkspace({ project }) {
                   </div>
                 </div>
 
-                {/* 14 MANDATORY BANKABLE DPR SECTIONS */}
                 <div className="bg-white border border-slate-200 rounded-sm p-5 sm:p-6 shadow-sm">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-[#0A0F1C] mb-1">
                     14 Mandatory Sections of a Bankable Hospital DPR
@@ -936,7 +727,6 @@ export default function ProWorkspace({ project }) {
                   </div>
                 </div>
 
-                {/* HOSPITAL FINANCING INSTRUMENTS */}
                 <div className="bg-white border border-slate-200 rounded-sm p-5 sm:p-6 shadow-sm">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-[#0A0F1C] flex items-center gap-2 mb-4">
                     <Wallet className="w-4 h-4 text-[#C6A85A]" />
