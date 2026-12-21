@@ -1,196 +1,569 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import { useHospitalStore } from '@/lib/store';
-import { 
-  Download, HardHat, Zap, Syringe, Layers, 
-  ArrowUpRight, FileSpreadsheet, Sparkles, CheckCircle2, AlertCircle
+import React, { useState, useEffect, useMemo } from 'react';
+import { useHospitalStore, computeDerivedSnapshot } from '@/lib/store';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  RefreshCw,
+  Search,
+  Layers,
+  ShieldCheck,
 } from 'lucide-react';
 
-// ✅ Premium Numeric Formatting
-const formatCr = (val) => `₹${(val / 10000000).toFixed(2)} Cr`;
-const formatNum = (val) => new Intl.NumberFormat('en-IN').format(Math.round(val));
+const CATEGORIES = [
+  'ALL',
+  'Civil',
+  'Finishing',
+  'Electrical',
+  'HVAC',
+  'MGPS',
+  'Fire Fighting',
+  'Plumbing',
+  'IT & ELV',
+  'Medical Equipment',
+  'Furniture',
+  'Other',
+];
 
-export default function SmartBOQ() {
-  const { project, logEvent } = useHospitalStore();
-  const [quality, setQuality] = useState("nabh"); 
+const STATUS_BADGE = {
+  Draft: 'bg-slate-100 text-slate-700 border-slate-300',
+  Quoted: 'bg-sky-50 text-sky-800 border-sky-200',
+  Approved: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+};
 
-  // ✅ AUDIT FIX: No more hardcoded 100 beds. Strict reactivity to Store.
-  const beds = project?.inputs?.beds || 0;
-  const areaSqFt = project?.feasibility?.totalBuiltUpArea || (beds * 650);
-  const baseCost = project?.financial?.totalCapex || (beds * 5500000);
+const TIER_RATE_FACTOR = {
+  'Tier 1 (Metro)': 1.18,
+  'Tier 2 (Emerging)': 1.0,
+  'Tier 3 (Rural)': 0.88,
+};
 
-  const boqIntel = useMemo(() => {
-    if (!beds) return null;
+function buildBoqLines(snap, profile) {
+  const beds = snap.beds;
+  const area = snap.builtUpAreaSqFt;
+  const factor = TIER_RATE_FACTOR[profile?.cityTier] || 1.0;
+  const modeFactor = profile?.projectMode === 'brownfield' ? 0.72 : 1.0;
+  const refDate = '2026-Q4 Benchmark';
 
-    const qMult = quality === 'premium' ? 1.25 : quality === 'nabh' ? 1.10 : 1.0;
-    const adjustedTotal = baseCost * qMult;
+  const icuCount = Math.max(4, Math.round(beds * 0.2));
+  const otCount = Math.max(1, Math.ceil(beds / 35));
 
-    const categories = [
-      { 
-        id: 'civil', 
-        name: 'Civil & Interior', 
-        icon: HardHat, 
-        color: '#D4AF37', 
-        total: adjustedTotal * 0.45,
-        items: [
-          { desc: 'Structural Shell & RCC', qty: areaSqFt, unit: 'sqft', rate: 1200 * qMult, status: 'Normal' },
-          { desc: 'Medical Grade Vinyl Flooring', qty: Math.round(areaSqFt * 0.7), unit: 'sqft', rate: 180 * qMult, status: 'Below Avg', ve: 'Switching to local premium brands saves ₹18L' },
-          { desc: 'Lead Shielding (Radiology)', qty: 1, unit: 'LS', rate: 1500000, status: 'High', priceAlert: 'high' }
-        ]
-      },
-      { 
-        id: 'mep', 
-        name: 'MEP & Electrical', 
-        icon: Zap, 
-        color: '#00E5FF', 
-        total: adjustedTotal * 0.15,
-        items: [
-          { desc: 'HVAC AHU Units (Class 10k)', qty: Math.ceil(beds / 20), unit: 'Nos', rate: 850000 * qMult, status: 'Normal' },
-          { desc: 'Medical Gas Pipeline (MGPS)', qty: beds, unit: 'Points', rate: 25000 * qMult, status: 'Normal' },
-          { desc: 'Transformer & DG Backup', qty: 1, unit: 'Set', rate: 4500000 * qMult, status: 'Market Match' }
-        ]
-      },
-      { 
-        id: 'equip', 
-        name: 'Medical Equipment', 
-        icon: Syringe, 
-        color: '#10B981', 
-        total: adjustedTotal * 0.40,
-        items: [
-          { desc: 'ICU Ventilators (High-End)', qty: Math.ceil(beds * 0.15), unit: 'Nos', rate: 1200000 * qMult, status: 'Normal' },
-          { desc: 'Modular OT Integration', qty: Math.ceil(beds / 35), unit: 'Nos', rate: 4500000 * qMult, status: 'High', priceAlert: 'high' },
-          { desc: 'Patient Monitors (7 Para)', qty: beds, unit: 'Nos', rate: 85000 * qMult, status: 'Below Avg', priceAlert: 'low' }
-        ]
-      }
-    ];
+  const raw = [
+    {
+      code: 'BOQ-CIV-01',
+      category: 'Civil',
+      spec: 'Excavation, RCC structure & slab works',
+      unit: 'sq.ft',
+      qty: area,
+      baseRate: 1350 * factor * modeFactor,
+      source: 'CPWD / Gujarat Benchmark',
+      gstPct: 18,
+      installPct: 0,
+      vendorQuote: '',
+      status: 'Draft',
+    },
+    {
+      code: 'BOQ-FIN-01',
+      category: 'Finishing',
+      spec: 'Anti-skid vinyl/epoxy flooring, cleanroom panels & ceilings',
+      unit: 'sq.ft',
+      qty: Math.round(area * 0.85),
+      baseRate: 420 * factor,
+      source: 'Turnkey Interior Index',
+      gstPct: 18,
+      installPct: 8,
+      vendorQuote: '',
+      status: 'Draft',
+    },
+    {
+      code: 'BOQ-ELC-01',
+      category: 'Electrical',
+      spec: 'HT/LT panels, UPS, DG synchronization & earthing',
+      unit: 'LS',
+      qty: 1,
+      baseRate: area * 340 * factor,
+      source: 'MEP Schedule Estimate',
+      gstPct: 18,
+      installPct: 10,
+      vendorQuote: '',
+      status: 'Draft',
+    },
+    {
+      code: 'BOQ-HVC-01',
+      category: 'HVAC',
+      spec: 'AHUs, HEPA filtration, ducting & OT/ICU pressurization',
+      unit: 'TR',
+      qty: Math.max(25, Math.ceil(area / 450)),
+      baseRate: 58000 * factor,
+      source: 'HVAC OEM Benchmark',
+      gstPct: 18,
+      installPct: 12,
+      vendorQuote: '',
+      status: 'Draft',
+    },
+    {
+      code: 'BOQ-MGS-01',
+      category: 'MGPS',
+      spec: 'O2, Vacuum, Medical Air, AGSS & manifold alarms',
+      unit: 'Beds',
+      qty: beds,
+      baseRate: 110000 * factor,
+      source: 'HTM 02-01 / NFPA 99 Ref.',
+      gstPct: 18,
+      installPct: 12,
+      vendorQuote: '',
+      status: 'Draft',
+    },
+    {
+      code: 'BOQ-FIR-01',
+      category: 'Fire Fighting',
+      spec: 'Hydrants, sprinklers, fire pumps, detection & exit signage',
+      unit: 'sq.ft',
+      qty: area,
+      baseRate: 165 * factor,
+      source: 'NBC 2016 / Gujarat Ref.',
+      gstPct: 18,
+      installPct: 10,
+      vendorQuote: '',
+      status: 'Draft',
+    },
+    {
+      code: 'BOQ-PLM-01',
+      category: 'Plumbing',
+      spec: 'Water supply, drainage, ETP/STP & RO feed lines',
+      unit: 'sq.ft',
+      qty: area,
+      baseRate: 190 * factor,
+      source: 'MEP Schedule Estimate',
+      gstPct: 18,
+      installPct: 8,
+      vendorQuote: '',
+      status: 'Draft',
+    },
+    {
+      code: 'BOQ-ELV-01',
+      category: 'IT & ELV',
+      spec: 'Structured cabling, CCTV, nurse call & access control',
+      unit: 'Beds',
+      qty: beds,
+      baseRate: 65000 * factor,
+      source: 'Hospital IT Benchmark',
+      gstPct: 18,
+      installPct: 10,
+      vendorQuote: '',
+      status: 'Draft',
+    },
+    {
+      code: 'BOQ-MED-01',
+      category: 'Medical Equipment',
+      spec: `ICU beds/monitors (${icuCount} ICU), OT pendants (${otCount} OT) & imaging`,
+      unit: 'Beds',
+      qty: beds,
+      baseRate: 1850000 * factor,
+      source: 'Biomedical OEM Matrix',
+      gstPct: 12,
+      installPct: 6,
+      vendorQuote: '',
+      status: 'Draft',
+    },
+    {
+      code: 'BOQ-FRN-01',
+      category: 'Furniture',
+      spec: 'Ward beds, nursing stations, OPD & admin furniture',
+      unit: 'Beds',
+      qty: beds,
+      baseRate: 145000 * factor,
+      source: 'Institutional Catalog',
+      gstPct: 18,
+      installPct: 5,
+      vendorQuote: '',
+      status: 'Draft',
+    },
+    {
+      code: 'BOQ-OTH-01',
+      category: 'Other',
+      spec: 'Stretcher lifts, external signage, compound & site works',
+      unit: 'LS',
+      qty: 1,
+      baseRate: area * 120 * factor,
+      source: 'Site Allowance Model',
+      gstPct: 18,
+      installPct: 5,
+      vendorQuote: '',
+      status: 'Draft',
+    },
+  ];
 
-    return { categories, adjustedTotal, veSavings: adjustedTotal * 0.08 };
-  }, [beds, areaSqFt, baseCost, quality]);
-
-  if (!beds) return <BOQEmptyState />;
-
-  return (
-    <div className="flex flex-col gap-8 pb-20 animate-in fade-in slide-in-from-bottom-4 duration-700">
-      
-      {/* 1. MASTER KPI RIBBON */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-[#051626] border border-white/10 p-8 rounded-[32px] flex flex-col md:flex-row justify-between items-center gap-6">
-          <div>
-            <h2 className="text-white text-3xl font-black uppercase tracking-tight">Cost <span className="text-[#D4AF37]">Intelligence</span></h2>
-            <p className="text-white/40 text-[10px] font-bold uppercase tracking-[0.2em] mt-2 flex items-center gap-2">
-              <Sparkles size={12} className="text-[#D4AF37]" /> Active Analysis for {beds} Beds
-            </p>
-          </div>
-          <div className="flex gap-8 items-center border-l border-white/5 pl-8">
-            <div className="text-right">
-              <p className="text-[9px] text-white/30 font-black uppercase tracking-widest mb-1">Total BOQ</p>
-              <p className="text-2xl font-black text-white font-mono">{formatCr(boqIntel.adjustedTotal)}</p>
-            </div>
-            <div className="text-right">
-              <p className="text-[9px] text-[#10B981] font-black uppercase tracking-widest mb-1">AI Savings</p>
-              <p className="text-2xl font-black text-[#10B981] font-mono">{formatCr(boqIntel.veSavings)}</p>
-            </div>
-          </div>
-        </div>
-
-        <button onClick={() => logEvent('BOQ_EXPORT')} className="bg-[#D4AF37] hover:bg-white text-black rounded-[32px] p-8 flex flex-col items-center justify-center gap-2 transition-all group active:scale-95">
-          <FileSpreadsheet size={32} className="group-hover:rotate-12 transition-transform" />
-          <span className="font-black uppercase text-xs tracking-widest">Export Master BOQ</span>
-        </button>
-      </div>
-
-      {/* 2. QUALITY CONTROL SWITCHER */}
-      <div className="bg-[#051626] border border-white/5 p-2 rounded-2xl flex w-full lg:w-max">
-        {['standard', 'nabh', 'premium'].map((lvl) => (
-          <button 
-            key={lvl}
-            onClick={() => setQuality(lvl)}
-            className={`px-8 py-3 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] transition-all ${
-              quality === lvl ? 'bg-[#D4AF37] text-black shadow-lg' : 'text-white/30 hover:text-white/60'
-            }`}
-          >
-            {lvl === 'nabh' ? 'NABH 6th Ed' : lvl}
-          </button>
-        ))}
-      </div>
-
-      {/* 3. CATEGORY TABLES */}
-      <div className="space-y-8">
-        {boqIntel.categories.map((cat) => (
-          <div key={cat.id} className="bg-[#051626]/50 border border-white/5 rounded-[32px] overflow-hidden">
-            <div className="px-8 py-6 border-b border-white/5 flex justify-between items-center bg-white/[0.02]">
-              <div className="flex items-center gap-4">
-                <div className="w-10 h-10 rounded-xl bg-[#010810] flex items-center justify-center border border-white/5">
-                  <cat.icon size={20} style={{ color: cat.color }} />
-                </div>
-                <h3 className="text-white font-black uppercase tracking-widest text-sm">{cat.name}</h3>
-              </div>
-              <p className="text-white font-mono font-black text-lg">{formatCr(cat.total)}</p>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="text-[9px] uppercase tracking-widest text-white/20 bg-[#010810]/30 font-black">
-                    <th className="px-8 py-4">Item Specification</th>
-                    <th className="px-8 py-4">Unit Config</th>
-                    <th className="px-8 py-4 text-right">Market Rate</th>
-                    <th className="px-8 py-4 text-center">AI Benchmark</th>
-                    <th className="px-8 py-4 text-right">Total Amount</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.03]">
-                  {cat.items.map((item, idx) => (
-                    <React.Fragment key={idx}>
-                      <tr className="hover:bg-white/[0.02] transition-colors group">
-                        <td className="px-8 py-5">
-                          <p className="text-white/80 font-bold text-xs">{item.desc}</p>
-                          {item.ve && (
-                            <div className="flex items-center gap-1.5 mt-1.5">
-                              <Zap size={10} className="text-[#00E5FF]" />
-                              <span className="text-[8px] text-[#00E5FF] font-black uppercase tracking-widest">VE Opportunity</span>
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-8 py-5 text-white/40 font-mono text-[10px]">{item.qty} {item.unit}</td>
-                        <td className="px-8 py-5 text-right font-mono text-[10px] text-white/60">₹{formatNum(item.rate)}</td>
-                        <td className="px-8 py-5 text-center">
-                          {item.priceAlert === 'high' ? (
-                            <span className="px-2 py-1 bg-red-500/10 text-red-400 border border-red-500/20 rounded-md text-[8px] font-black uppercase">Inflation Alert</span>
-                          ) : (
-                            <CheckCircle2 size={14} className="text-[#10B981] mx-auto opacity-40" />
-                          )}
-                        </td>
-                        <td className="px-8 py-5 text-right font-black text-white font-mono text-xs">₹{formatNum(item.rate * item.qty)}</td>
-                      </tr>
-                      {item.ve && (
-                        <tr className="bg-[#00E5FF]/5 border-l-4 border-[#00E5FF]">
-                          <td colSpan="5" className="px-8 py-3">
-                            <p className="text-[9px] text-[#00E5FF] font-black uppercase tracking-wide">
-                              AI Suggestion: {item.ve}
-                            </p>
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+  return raw.map((row) => {
+    const rate = Math.round(row.baseRate);
+    const subtotal = rate * row.qty;
+    const installCost = Math.round(subtotal * (row.installPct / 100));
+    const gstAmount = Math.round((subtotal + installCost) * (row.gstPct / 100));
+    const total = subtotal + installCost + gstAmount;
+    return {
+      ...row,
+      rate,
+      refDate,
+      subtotal,
+      installCost,
+      gstAmount,
+      total,
+    };
+  });
 }
 
-function BOQEmptyState() {
+const formatInrShort = (val) => {
+  const n = Number(val || 0);
+  if (n >= 10000000) return `₹${(n / 10000000).toFixed(2)} Cr`;
+  if (n >= 100000) return `₹${(n / 100000).toFixed(2)} L`;
+  return `₹${Math.round(n).toLocaleString('en-IN')}`;
+};
+
+export default function SmartBOQ({ project }) {
+  const { profile, staleFlags, markModulesReconciled } = useHospitalStore();
+  const snap = computeDerivedSnapshot(profile);
+  const isStale = Boolean(staleFlags?.boq);
+
+  const storageKey = `innovate-smart-boq-${project?.id || profile?.projectName || 'default'}`;
+
+  const [lines, setLines] = useState(() => buildBoqLines(snap, profile));
+  const [category, setCategory] = useState('ALL');
+  const [query, setQuery] = useState('');
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setLines(parsed);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    } finally {
+      setHydrated(true);
+    }
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(lines));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [lines, storageKey, hydrated]);
+
+  const reconcileToProfile = () => {
+    const fresh = buildBoqLines(snap, profile);
+    setLines(fresh);
+    if (typeof markModulesReconciled === 'function') {
+      markModulesReconciled();
+    }
+  };
+
+  const updateLine = (code, patch) => {
+    setLines((prev) =>
+      prev.map((row) => {
+        if (row.code !== code) return row;
+        const next = { ...row, ...patch };
+        const qty = Math.max(0, Number(next.qty) || 0);
+        const rate = Math.max(0, Number(next.rate) || 0);
+        const installPct = Math.max(0, Number(next.installPct) || 0);
+        const gstPct = Math.max(0, Number(next.gstPct) || 0);
+        const subtotal = qty * rate;
+        const installCost = Math.round(subtotal * (installPct / 100));
+        const gstAmount = Math.round((subtotal + installCost) * (gstPct / 100));
+        return {
+          ...next,
+          qty,
+          rate,
+          subtotal,
+          installCost,
+          gstAmount,
+          total: subtotal + installCost + gstAmount,
+        };
+      })
+    );
+  };
+
+  const totals = useMemo(() => {
+    const subtotal = lines.reduce((s, r) => s + (r.subtotal || 0), 0);
+    const install = lines.reduce((s, r) => s + (r.installCost || 0), 0);
+    const gst = lines.reduce((s, r) => s + (r.gstAmount || 0), 0);
+    const grandTotal = lines.reduce((s, r) => s + (r.total || 0), 0);
+    const approvedCount = lines.filter((r) => r.status === 'Approved').length;
+    return { subtotal, install, gst, grandTotal, approvedCount };
+  }, [lines]);
+
+  const visibleLines = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return lines.filter((r) => {
+      if (category !== 'ALL' && r.category !== category) return false;
+      if (!q) return true;
+      return (
+        r.code.toLowerCase().includes(q) ||
+        r.spec.toLowerCase().includes(q) ||
+        r.source.toLowerCase().includes(q) ||
+        r.vendorQuote.toLowerCase().includes(q)
+      );
+    });
+  }, [lines, category, query]);
+
+  const exportCsv = () => {
+    const headers = [
+      'Code',
+      'Category',
+      'Spec',
+      'Unit',
+      'Qty',
+      'RateINR',
+      'RateSource',
+      'RefDate',
+      'InstallINR',
+      'GSTINR',
+      'TotalINR',
+      'VendorQuote',
+      'Status',
+    ];
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [
+      headers.join(','),
+      ...lines.map((r) =>
+        [
+          r.code,
+          r.category,
+          r.spec,
+          r.unit,
+          r.qty,
+          r.rate,
+          r.source,
+          r.refDate,
+          r.installCost,
+          r.gstAmount,
+          r.total,
+          r.vendorQuote,
+          r.status,
+        ]
+          .map(esc)
+          .join(',')
+      ),
+    ].join('\n');
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `SmartBOQ-${snap.beds}Beds.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div className="h-[400px] w-full bg-[#051626] rounded-[40px] border border-dashed border-white/10 flex flex-col items-center justify-center text-center p-12">
-      <AlertCircle className="text-[#D4AF37] mb-4 opacity-20" size={48} />
-      <h3 className="text-white font-black uppercase tracking-widest">Awaiting Project Data</h3>
-      <p className="text-white/30 text-xs mt-2 max-w-xs">Please complete the Feasibility Wizard to generate your intelligent Bill of Quantities.</p>
+    <div className="space-y-5 text-[#0A0F1C]">
+      {/* STALE RECONCILIATION BANNER */}
+      {isStale && (
+        <div className="bg-amber-50 border border-amber-300 rounded-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-amber-950">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <strong>BOQ Stale Flag Active:</strong> Project profile changed ({snap.beds} beds,{' '}
+              {profile.speciality}, {profile.cityTier}). Reconcile line quantities and regional rates before tender review.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={reconcileToProfile}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm bg-[#0A0F1C] text-white font-mono text-[11px] font-bold uppercase tracking-wider shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-[#00A8A8]" />
+            Reconcile BOQ
+          </button>
+        </div>
+      )}
+
+      {/* SUMMARY BAR */}
+      <div className="bg-[#0A0F1C] text-white border border-slate-800 rounded-sm p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#00A8A8]">
+            <Layers className="w-4 h-4" />
+            <span>Smart BOQ &bull; Engineering Costing Engine</span>
+          </div>
+          <h3 className="text-xl font-bold mt-1">
+            {profile.projectName} &bull; {snap.builtUpAreaSqFt.toLocaleString('en-IN')} sq.ft
+          </h3>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Includes base rates, installation allowance, GST, vendor quote notes, and approval states.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
+          <div className="px-3.5 py-2 rounded-sm bg-slate-900 border border-slate-800">
+            <span className="block font-mono text-[9px] uppercase text-slate-400">Subtotal</span>
+            <span className="font-mono text-sm font-bold text-white">
+              {formatInrShort(totals.subtotal)}
+            </span>
+          </div>
+          <div className="px-3.5 py-2 rounded-sm bg-slate-900 border border-slate-800">
+            <span className="block font-mono text-[9px] uppercase text-slate-400">Install + GST</span>
+            <span className="font-mono text-sm font-bold text-[#00A8A8]">
+              {formatInrShort(totals.install + totals.gst)}
+            </span>
+          </div>
+          <div className="px-3.5 py-2 rounded-sm bg-slate-900 border border-slate-800">
+            <span className="block font-mono text-[9px] uppercase text-slate-400">Grand Total</span>
+            <span className="font-mono text-sm font-bold text-[#C6A85A]">
+              {formatInrShort(totals.grandTotal)}
+            </span>
+          </div>
+          <div className="px-3.5 py-2 rounded-sm bg-slate-900 border border-slate-800">
+            <span className="block font-mono text-[9px] uppercase text-slate-400">Approved</span>
+            <span className="font-mono text-sm font-bold text-emerald-400">
+              {totals.approvedCount}/{lines.length}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* FILTER & EXPORT CONTROLS */}
+      <div className="bg-white border border-slate-200 rounded-sm p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 flex-1">
+          <div className="relative min-w-[200px] max-w-xs flex-1">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search code, spec, vendor..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#F4F6F9] border border-slate-300 rounded-sm focus:bg-white focus:outline-none focus:border-[#00A8A8]"
+            />
+          </div>
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            aria-label="Filter BOQ category"
+            className="px-3 py-1.5 text-xs bg-[#F4F6F9] border border-slate-300 rounded-sm"
+          >
+            {CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {c === 'ALL' ? 'All Categories' : c}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={reconcileToProfile}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-slate-300 bg-white text-slate-700 font-mono text-[11px] uppercase hover:border-[#0A0F1C]"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#008080]" />
+            Sync Profile
+          </button>
+          <button
+            type="button"
+            onClick={exportCsv}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-[#0A0F1C] text-white font-mono text-[11px] font-bold uppercase"
+          >
+            <Download className="w-3.5 h-3.5 text-[#C6A85A]" />
+            Export CSV
+          </button>
+        </div>
+      </div>
+
+      {/* BOQ LINE ITEMS TABLE */}
+      <div className="bg-white border border-slate-200 rounded-sm overflow-x-auto shadow-sm">
+        <table className="w-full text-left border-collapse min-w-[980px]">
+          <thead>
+            <tr className="bg-[#F4F6F9] border-b border-slate-200 font-mono text-[10px] uppercase tracking-wider text-slate-600">
+              <th className="py-3 px-3">Code / Scope</th>
+              <th className="py-3 px-3">Qty &amp; Unit</th>
+              <th className="py-3 px-3">Rate (₹) &amp; Source</th>
+              <th className="py-3 px-3">Install + GST</th>
+              <th className="py-3 px-3">Vendor Quote</th>
+              <th className="py-3 px-3">Status</th>
+              <th className="py-3 px-3 text-right">Total</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 text-xs">
+            {visibleLines.map((row) => (
+              <tr key={row.code} className="align-top hover:bg-slate-50/70">
+                <td className="py-3 px-3 max-w-[250px]">
+                  <div className="font-mono font-bold text-[#0A0F1C]">
+                    {row.code} &bull; <span className="text-[#008080]">{row.category}</span>
+                  </div>
+                  <div className="text-slate-700 mt-0.5 leading-snug">{row.spec}</div>
+                </td>
+                <td className="py-3 px-3 font-mono whitespace-nowrap">
+                  <input
+                    type="number"
+                    min="0"
+                    value={row.qty}
+                    onChange={(e) => updateLine(row.code, { qty: Number(e.target.value) })}
+                    className="w-24 px-2 py-1 bg-[#F4F6F9] border border-slate-300 rounded-sm text-xs"
+                  />
+                  <span className="ml-1.5 text-slate-500">{row.unit}</span>
+                </td>
+                <td className="py-3 px-3">
+                  <input
+                    type="number"
+                    min="0"
+                    value={row.rate}
+                    onChange={(e) => updateLine(row.code, { rate: Number(e.target.value) })}
+                    className="w-28 px-2 py-1 bg-[#F4F6F9] border border-slate-300 rounded-sm text-xs font-mono"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-1">
+                    {row.source} ({row.refDate})
+                  </div>
+                </td>
+                <td className="py-3 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                  <div>+{formatInrShort(row.installCost + row.gstAmount)}</div>
+                  <div className="text-[10px] text-slate-400">
+                    {row.installPct}% inst. / {row.gstPct}% GST
+                  </div>
+                </td>
+                <td className="py-3 px-3">
+                  <input
+                    type="text"
+                    value={row.vendorQuote}
+                    onChange={(e) => updateLine(row.code, { vendorQuote: e.target.value })}
+                    placeholder="Vendor / quote ref"
+                    className="w-36 px-2 py-1 bg-[#F4F6F9] border border-slate-300 rounded-sm text-[11px]"
+                  />
+                </td>
+                <td className="py-3 px-3">
+                  <select
+                    value={row.status}
+                    onChange={(e) => updateLine(row.code, { status: e.target.value })}
+                    className={`px-2 py-1 border rounded-sm text-[11px] font-semibold ${
+                      STATUS_BADGE[row.status] || 'bg-white border-slate-300'
+                    }`}
+                  >
+                    <option value="Draft">Draft</option>
+                    <option value="Quoted">Quoted</option>
+                    <option value="Approved">Approved</option>
+                  </select>
+                </td>
+                <td className="py-3 px-3 text-right font-mono font-bold text-[#0A0F1C] whitespace-nowrap">
+                  {formatInrShort(row.total)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* DISCLAIMER */}
+      <div className="bg-white border border-slate-200 rounded-sm p-3.5 flex items-start gap-2 text-[11px] text-slate-600">
+        <ShieldCheck className="w-4 h-4 text-[#008080] shrink-0 mt-0.5" />
+        <span>
+          AI-generated quantities and benchmark rates are indicative planning estimates—not verified site measurements or binding OEM quotations.
+        </span>
+      </div>
     </div>
   );
 }
