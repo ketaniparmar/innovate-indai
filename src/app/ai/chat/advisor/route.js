@@ -1,3 +1,4 @@
+export const dynamic = 'force-dynamic';
 import { supabase } from '@/lib/supabase';
 import OpenAI from 'openai';
 import { z } from 'zod';
