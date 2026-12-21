@@ -1,171 +1,198 @@
-import React from 'react';
-import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
+import React, { useState, useEffect, useRef } from 'react';
+import { useHospitalStore } from '../store';
+import { FileText, Upload, Clock, Search, Filter, AlertTriangle, CheckCircle, Loader2, Download } from 'lucide-react';
 
-// ============================================================================
-// 1. STABILITY-FIRST STYLES (STRICT REACT-PDF COMPLIANCE)
-// ============================================================================
-const styles = StyleSheet.create({
-  page: {
-    paddingTop: 40,
-    paddingBottom: 40,
-    paddingHorizontal: 40,
-    backgroundColor: '#ffffff',
-    fontFamily: 'Helvetica',
-  },
-  coverPage: {
-    paddingTop: 60,
-    paddingBottom: 60,
-    paddingHorizontal: 60,
-    backgroundColor: '#0A2540',
-    color: '#ffffff',
-    flexGrow: 1, 
-    borderWidth: 10,
-    borderColor: '#D4AF37',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'space-between',
-  },
-  brandName: { fontSize: 12, letterSpacing: 4, color: '#D4AF37', fontWeight: 'bold', textTransform: 'uppercase', marginBottom: 10 },
-  mainTitle: { fontSize: 38, fontWeight: 'bold', lineHeight: 1.2, marginBottom: 20 },
-  subTitle: { fontSize: 18, color: '#ffffff', opacity: 0.8, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.2)', paddingTop: 20 },
-  projectTag: { backgroundColor: '#D4AF37', color: '#0A2540', paddingVertical: 8, paddingHorizontal: 15, fontSize: 10, fontWeight: 'bold', alignSelf: 'flex-start', marginTop: 20, borderRadius: 2 },
+export default function DocumentControl({ supabase }) {
+  const [documents, setDocuments] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isUploading, setIsUploading] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
   
-  // HEADER & SECTIONS
-  headerBanner: { backgroundColor: '#0A2540', paddingVertical: 20, paddingHorizontal: 20, borderRadius: 5, marginBottom: 30, borderBottomWidth: 4, borderBottomColor: '#D4AF37' },
-  headerTitle: { color: '#D4AF37', fontSize: 22, fontWeight: 'bold', textTransform: 'uppercase' },
-  sectionTitle: { fontSize: 14, color: '#0A2540', fontWeight: 'bold', borderBottomWidth: 1, borderBottomColor: '#e0e0e0', paddingBottom: 5, marginBottom: 12, marginTop: 15 },
-  
-  // DATA GRID
-  dataGrid: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 20 },
-  dataBox: { width: '48%', backgroundColor: '#f8f9fa', paddingVertical: 12, paddingHorizontal: 12, marginBottom: 10, marginRight: '2%', borderRadius: 4, borderLeftWidth: 3, borderLeftColor: '#D4AF37' },
-  label: { fontSize: 8, color: '#666666', textTransform: 'uppercase', marginBottom: 4 },
-  value: { fontSize: 13, color: '#0A2540', fontWeight: 'bold' },
-  textBlock: { fontSize: 9, color: '#333333', lineHeight: 1.6, marginBottom: 10 },
+  const fileInputRef = useRef(null);
 
-  // TABLES (NABH / FINANCIALS)
-  table: { display: "table", width: "auto", borderWidth: 1, borderColor: '#bfbfbf', marginBottom: 10 },
-  tableRow: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: '#bfbfbf' },
-  tableColHeader: { width: "25%", backgroundColor: '#0A2540', color: '#ffffff', padding: 5, fontSize: 8, fontWeight: 'bold' },
-  tableCol: { width: "25%", padding: 5, fontSize: 8 },
-  
-  footer: { position: 'absolute', bottom: 30, left: 40, right: 40, fontSize: 7, color: '#999999', textAlign: 'center', borderTopWidth: 1, borderTopColor: '#eeeeee', paddingTop: 10 },
-  metaText: { fontSize: 9, opacity: 0.6, lineHeight: 1.6 }
-});
+  const fetchDocuments = async () => {
+    setIsLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('documents')
+        .select('*')
+        .order('created_at', { ascending: false });
 
-// ============================================================================
-// 2. MASTER INTELLIGENCE ENGINE
-// ============================================================================
-const DPRDocument = ({ project, cityIntel, auditResults }) => {
-  // --- A. DATA PREPARATION ---
-  const bedCount = project.planned_beds || 100;
-  const targetCity = project.city || 'Gujarat Region';
-  const tier = cityIntel?.tier || 2;
-  const baseOcc = cityIntel?.base_occupancy || 0.70;
+      if (error) throw error;
+      setDocuments(data || []);
+    } catch (error) {
+      console.error("Error fetching documents:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
-  // --- B. FINANCIAL LOGIC (MULTI-STREAM) ---
-  const tierMultiplier = tier === 1 ? 1.25 : tier === 2 ? 1.0 : 0.85;
-  const capexPerBed = 50; // Standard 50L per bed
-  const capexCr = (bedCount * capexPerBed * tierMultiplier) / 100;
+  useEffect(() => {
+    if (supabase) fetchDocuments();
+  }, [supabase]);
 
-  const arpo = cityIntel?.avg_arpo || 12500;
-  const ipdRevenue = bedCount * baseOcc * arpo * 365;
-  const opdRevenue = ipdRevenue * 0.35;
-  const diagRevenue = ipdRevenue * 0.25;
-  const surgeryRevenue = ipdRevenue * 0.20;
-  const totalAnnualRevCr = (ipdRevenue + opdRevenue + diagRevenue + surgeryRevenue) / 10000000;
+  const handleFileUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file || !supabase) return;
 
-  // --- C. CLINICAL ZONING LOGIC ---
-  const icuRatio = tier === 1 ? 0.22 : 0.18; // More critical care in metros
-  const icuBeds = Math.ceil(bedCount * icuRatio);
-  const otCount = Math.ceil(bedCount / 30);
-  const spaceProgram = [
-    { dept: "IPD (General/Twin)", ratio: 120, total: bedCount * 120 },
-    { dept: "Critical Care (ICU)", ratio: 150, total: icuBeds * 150 },
-    { dept: "Operation Theatres", ratio: 1800, total: otCount * 1800 },
-    { dept: "Diagnostics/OPD", ratio: 110, total: bedCount * 110 },
-  ];
-  const carpetArea = spaceProgram.reduce((sum, item) => sum + item.total, 0);
-  const builtUpArea = carpetArea * 1.18; // Efficiency factor
+    setIsUploading(true);
+    try {
+      const fileExt = file.name.split('.').pop();
+      const fileName = `${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExt}`;
+      const filePath = `policies/${fileName}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('nabh_documents')
+        .upload(filePath, file);
+
+      if (uploadError) throw uploadError;
+
+      const { data: { publicUrl } } = supabase.storage
+        .from('nabh_documents')
+        .getPublicUrl(filePath);
+
+      const { error: dbError } = await supabase
+        .from('documents')
+        .insert([{
+          title: file.name.replace(`.${fileExt}`, ''),
+          version: 'v1.0',
+          department: 'General Administration', 
+          file_url: publicUrl,
+          expiry_date: new Date(new Date().setFullYear(new Date().getFullYear() + 1)).toISOString().split('T')[0], 
+          approval_status: 'Approved'
+        }]);
+
+      if (dbError) throw dbError;
+
+      await fetchDocuments();
+      alert("Document successfully uploaded and secured.");
+
+    } catch (error) {
+      console.error("Upload failed:", error);
+      alert("Failed to upload document. Please check your Supabase Storage settings.");
+    } finally {
+      setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = ""; 
+    }
+  };
+
+  const filteredDocs = documents.filter(doc => 
+    doc.title.toLowerCase().includes(searchTerm.toLowerCase()) || 
+    doc.department.toLowerCase().includes(searchTerm.toLowerCase())
+  );
 
   return (
-    <Document>
-      {/* PAGE 0: PREMIUM COVER */}
-      <Page size="A4" style={styles.coverPage}>
-        <View>
-          <Text style={styles.brandName}>Innovate IndAI Core</Text>
-          <View style={{ width: 40, height: 2, backgroundColor: '#D4AF37', marginBottom: 20 }} />
-        </View>
-        <View style={{ marginBottom: 80 }}>
-          <Text style={styles.mainTitle}>Detailed Project Report</Text>
-          <Text style={styles.subTitle}>{bedCount}-Bed Multispecialty Hospital & Healthcare Asset</Text>
-          <View style={styles.projectTag}><Text>LOCATION: {targetCity.toUpperCase()}</Text></View>
-        </View>
-        <View>
-          <Text style={styles.metaText}>PREPARED FOR: Healthcare Private Equity & Bank Submission</Text>
-          <Text style={styles.metaText}>DOCUMENT REF: HPC/DPR/{targetCity.substring(0,3).toUpperCase()}/{bedCount}</Text>
-          <Text style={[styles.metaText, { marginTop: 10, color: '#D4AF37' }]}>ISSUED: {new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</Text>
-        </View>
-      </Page>
+    <div className="space-y-8 animate-in fade-in zoom-in-95 duration-500 pb-20">
+      
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-end border-b border-white/10 pb-6 gap-4">
+        <div>
+          <h2 className="text-3xl md:text-4xl font-black uppercase tracking-tighter text-white flex items-center gap-3">
+            <FileText className="text-[#D4AF37]" size={36} /> Document <span className="text-[#D4AF37]">Control</span>
+          </h2>
+          <p className="text-white/50 text-xs font-bold tracking-widest uppercase mt-2">
+            Centralized SOPs, Versioning, and Audit Trails
+          </p>
+        </div>
+        
+        <div>
+          <input 
+            type="file" 
+            accept=".pdf,.doc,.docx" 
+            ref={fileInputRef} 
+            onChange={handleFileUpload} 
+            className="hidden" 
+          />
+          <button 
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploading}
+            className="bg-[#D4AF37] text-black px-6 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:scale-105 transition-transform shadow-[0_0_20px_rgba(212,175,55,0.3)] disabled:opacity-50 disabled:hover:scale-100"
+          >
+            {isUploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} 
+            {isUploading ? "Securing File..." : "Upload New SOP"}
+          </button>
+        </div>
+      </div>
 
-      {/* PAGE 1: REVENUE MIX & CAPEX */}
-      <Page size="A4" style={styles.page}>
-        <View style={styles.headerBanner}><Text style={styles.headerTitle}>Investment Intelligence</Text></View>
-        <Text style={styles.sectionTitle}>1.0 Multi-Stream Revenue Mix</Text>
-        <View style={styles.table}>
-          <View style={styles.tableRow}>
-            <View style={styles.tableColHeader}><Text>Segment</Text></View>
-            <View style={styles.tableColHeader}><Text>Mix %</Text></View>
-            <View style={styles.tableColHeader}><Text>Est. Rev (Cr)</Text></View>
-            <View style={styles.tableColHeader}><Text>KPI</Text></View>
-          </View>
-          <View style={styles.tableRow}>
-            <View style={styles.tableCol}><Text>IPD Operations</Text></View>
-            <View style={styles.tableCol}><Text>45%</Text></View>
-            <View style={styles.tableCol}><Text>{(ipdRevenue/10000000).toFixed(2)}</Text></View>
-            <View style={styles.tableCol}><Text>Occupancy</Text></View>
-          </View>
-          <View style={styles.tableRow}>
-            <View style={styles.tableCol}><Text>OPD/Daycare</Text></View>
-            <View style={styles.tableCol}><Text>20%</Text></View>
-            <View style={styles.tableCol}><Text>{(opdRevenue/10000000).toFixed(2)}</Text></View>
-            <View style={styles.tableCol}><Text>Footfall</Text></View>
-          </View>
-        </View>
-        <Text style={styles.sectionTitle}>2.0 Capital Allocation</Text>
-        <View style={styles.dataGrid}>
-          <View style={styles.dataBox}><Text style={styles.label}>Total CAPEX</Text><Text style={styles.value}>₹ {capexCr.toFixed(2)} Cr</Text></View>
-          <View style={styles.dataBox}><Text style={styles.label}>Est. DSCR</Text><Text style={styles.value}>1.85 (High)</Text></View>
-        </View>
-        <Text style={styles.footer}>Innovate IndAI • HospitalProjectConsultancy.com</Text>
-      </Page>
+      <div className="bg-[#051626] border border-white/10 rounded-3xl overflow-hidden shadow-2xl">
+        <div className="p-6 border-b border-white/5 flex gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-4 top-3.5 text-white/30" size={18} />
+            <input 
+              type="text" 
+              placeholder="Search policies, departments, or versions..." 
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full bg-[#010810] border border-white/10 rounded-xl py-3 pl-12 pr-4 text-white text-sm font-bold outline-none focus:border-[#D4AF37]/50" 
+            />
+          </div>
+          <button className="px-6 py-3 bg-[#010810] border border-white/10 rounded-xl text-[10px] font-black uppercase tracking-widest text-white/70 flex items-center gap-2 hover:text-white transition-colors">
+            <Filter size={14} /> Filter
+          </button>
+        </div>
 
-      {/* PAGE 2: STATUTORY NABH ZONING */}
-      <Page size="A4" style={styles.page}>
-        <View style={styles.headerBanner}><Text style={styles.headerTitle}>NABH Infrastructure Audit</Text></View>
-        <Text style={styles.sectionTitle}>3.0 Structural Requirements</Text>
-        <View style={styles.table}>
-          <View style={styles.tableRow}>
-            <View style={styles.tableColHeader}><Text>Department</Text></View>
-            <View style={styles.tableColHeader}><Text>Units</Text></View>
-            <View style={styles.tableColHeader}><Text>Carpet (Sqft)</Text></View>
-            <View style={styles.tableColHeader}><Text>Compliance</Text></View>
-          </View>
-          {spaceProgram.map((row, i) => (
-            <View style={styles.tableRow} key={i}>
-              <View style={styles.tableCol}><Text>{row.dept}</Text></View>
-              <View style={styles.tableCol}><Text>{row.ratio} sqft/b</Text></View>
-              <View style={styles.tableCol}><Text>{row.total.toLocaleString()}</Text></View>
-              <View style={styles.tableCol}><Text>FULL</Text></View>
-            </View>
-          ))}
-        </View>
-        <Text style={{ marginTop: 20, fontSize: 10, color: '#D4AF37', fontWeight: 'bold' }}>
-          Total Estimated Built-up Area: {builtUpArea.toLocaleString()} SQ. FT.
-        </Text>
-        <Text style={styles.footer}>NABH Auditor AI • Structural Compliance Matrix</Text>
-      </Page>
-    </Document>
+        {isLoading ? (
+          <div className="p-20 flex flex-col items-center justify-center text-white/30">
+            <Loader2 size={32} className="animate-spin mb-4 text-[#D4AF37]" />
+            <p className="text-[10px] font-black uppercase tracking-widest">Accessing Secure Vault...</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[800px]">
+              <thead>
+                <tr className="bg-[#010810]/50 border-b border-white/5 text-[10px] uppercase tracking-widest text-gray-400">
+                  <th className="p-6 font-black">Document Details</th>
+                  <th className="p-6 font-black">Department</th>
+                  <th className="p-6 font-black">Version / Status</th>
+                  <th className="p-6 font-black text-right">Action / Validity</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {filteredDocs.length === 0 ? (
+                  <tr>
+                    <td colSpan="4" className="p-10 text-center text-[10px] font-bold text-white/30 uppercase tracking-widest">
+                      No documents found in the vault. Upload your first SOP to begin.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredDocs.map((doc) => {
+                    const isExpired = new Date(doc.expiry_date) < new Date();
+                    const status = isExpired ? 'Expired' : doc.approval_status;
+
+                    return (
+                      <tr key={doc.id} className="hover:bg-white/5 transition-colors group">
+                        <td className="p-6">
+                          <p className="text-sm font-black text-white">{doc.title}</p>
+                          <p className="text-[10px] text-gray-500 uppercase tracking-widest mt-1">ID: {doc.id.split('-')[0]}</p>
+                        </td>
+                        <td className="p-6 text-xs text-white/80 font-bold">{doc.department}</td>
+                        <td className="p-6">
+                          <div className="flex items-center gap-3">
+                            <span className="bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-1 rounded text-[10px] font-black uppercase tracking-widest">{doc.version}</span>
+                            <span className={`flex items-center gap-1 text-[10px] font-black uppercase tracking-widest ${status === 'Approved' ? 'text-emerald-400' : status === 'Expired' ? 'text-red-400' : 'text-amber-400'}`}>
+                              {status === 'Approved' ? <CheckCircle size={12}/> : status === 'Expired' ? <AlertTriangle size={12}/> : <Clock size={12}/>} {status}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="p-6 text-right flex flex-col items-end justify-center">
+                          <p className={`text-xs font-bold mb-2 ${status === 'Expired' ? 'text-red-400' : 'text-white'}`}>Exp: {new Date(doc.expiry_date).toLocaleDateString()}</p>
+                          <a 
+                            href={doc.file_url} 
+                            target="_blank" 
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[10px] text-[#D4AF37] hover:text-white uppercase tracking-widest font-black opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <Download size={12} /> Download PDF
+                          </a>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
   );
-};
-
-export default DPRDocument;
+}

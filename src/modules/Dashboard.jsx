@@ -1,150 +1,164 @@
-// src/modules/Dashboard.jsx
-import React, { useMemo } from 'react';
-import { 
-  BarChart3, TrendingUp, PieChart, Activity, ShieldAlert, Target, 
-  DollarSign, Users, Layers, AlertTriangle, ShieldCheck
-} from 'lucide-react';
-import { generatePortfolioAnalytics } from '../utils/analyticsEngine';
+import React, { useState, useEffect } from 'react';
+import { useHospitalStore } from '../store';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { Lock, Play, FileText, Database, Activity } from 'lucide-react';
+import FomoPanel from '../components/FomoPanel';
+import UpgradeModal from '../components/UpgradeModal';
 
-const formatINR = (val) => `₹${(val / 10000000).toFixed(2)} Cr`;
-const GLOW_CARD = "bg-[#0A2540]/60 backdrop-blur-md border border-white/5 rounded-2xl md:rounded-[30px] p-6 md:p-8 shadow-xl hover:border-blue-500/30 transition-all duration-500";
+// Dummy data for Revenue trend
+const revData = [
+  { year: 'Y1', revenue: 12 }, { year: 'Y2', revenue: 18 }, { year: 'Y3', revenue: 26 },
+  { year: 'Y4', revenue: 35 }, { year: 'Y5', revenue: 42 }
+];
 
-export default function Dashboard({ adminProjects, setActiveTab }) {
-  const analytics = useMemo(() => generatePortfolioAnalytics(adminProjects), [adminProjects]);
+export default function Dashboard() {
+  const { project, role, logEvent } = useHospitalStore();
+  const [isUpgradeOpen, setIsUpgradeOpen] = useState(false);
+  const [polling, setPolling] = useState(false);
+
+  // 1. Event Logging
+  useEffect(() => {
+    logEvent('DASHBOARD_VIEWED', { project_id: project?.id });
+  }, [project, logEvent]);
+
+  // 2. Realtime/Polling Fallback to check if webhook upgraded the user
+  useEffect(() => {
+    let interval;
+    if (role === 'LEAD') {
+      interval = setInterval(async () => {
+        try {
+          const res = await fetch(`/api/project/status?id=${project?.id}`);
+          const data = await res.json();
+          if (data.status === 'PAID') {
+            window.location.reload(); // Hard reload to hydrate PRO state cleanly
+          }
+        } catch (e) { /* Ignore polling errors to prevent UI freeze */ }
+      }, 5000);
+    }
+    return () => clearInterval(interval);
+  }, [role, project?.id]);
+
+  const handleUpgradeClick = (triggerSource) => {
+    logEvent('UPGRADE_CLICKED', { source: triggerSource, project_id: project?.id });
+    setIsUpgradeOpen(true);
+  };
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500">
+    <div className="min-h-screen bg-[#010810] flex font-sans overflow-hidden">
       
-      {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 mb-2">
-        <div>
-          <h2 className="text-3xl md:text-5xl font-black tracking-tighter uppercase text-white flex items-center gap-3">
-            <BarChart3 className="text-[#D4AF37] w-8 h-8 md:w-10 md:h-10" /> Portfolio <span className="text-[#D4AF37]">Intelligence</span>
-          </h2>
-          <p className="text-white/50 font-bold uppercase text-[10px] tracking-[0.3em] mt-3">Macro-level predictive analytics & pipeline visibility</p>
+      {/* LEFT: Sidebar (Navigation) */}
+      <aside className="w-64 bg-[#030d17] border-r border-white/5 flex flex-col hidden md:flex">
+        <div className="p-6 border-b border-white/5">
+          <h1 className="text-white font-black uppercase tracking-tighter text-xl">Innovate<span className="text-[#00E5FF]">IndAI</span></h1>
         </div>
-      </div>
+        <nav className="p-4 space-y-2 flex-1">
+          <div className="bg-[#D4AF37]/10 text-[#D4AF37] px-4 py-3 rounded-xl font-bold text-sm flex items-center gap-3">
+             <Activity size={18} /> War Room
+          </div>
+          <div className="text-white/40 px-4 py-3 rounded-xl font-bold text-sm flex items-center gap-3 cursor-not-allowed">
+             <Database size={18} /> Smart BOQ <Lock size={12} className="ml-auto" />
+          </div>
+          <div className="text-white/40 px-4 py-3 rounded-xl font-bold text-sm flex items-center gap-3 cursor-not-allowed">
+             <FileText size={18} /> Compliance <Lock size={12} className="ml-auto" />
+          </div>
+        </nav>
+      </aside>
 
-      {/* KPI Ribbon */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        <div className={`${GLOW_CARD} border-l-4 border-l-blue-500`}>
-          <p className="text-[10px] uppercase text-white/50 font-black tracking-widest mb-2 flex items-center gap-2"><Target size={14}/> Total Pipeline</p>
-          <p className="text-4xl font-black text-white">{analytics.totalProjects}</p>
-          <p className="text-[10px] text-blue-400 mt-2 font-bold uppercase tracking-widest">{analytics.totalBeds} Total Beds Planned</p>
-        </div>
-        <div className={`${GLOW_CARD} border-l-4 border-l-[#D4AF37]`}>
-          <p className="text-[10px] uppercase text-white/50 font-black tracking-widest mb-2 flex items-center gap-2"><DollarSign size={14}/> Estimated CAPEX</p>
-          <p className="text-4xl font-black text-[#D4AF37]">{formatINR(analytics.totalCapex)}</p>
-          <p className="text-[10px] text-white/40 mt-2 font-bold uppercase tracking-widest">Across all active models</p>
-        </div>
-        <div className={`${GLOW_CARD} border-l-4 border-l-emerald-500`}>
-          <p className="text-[10px] uppercase text-white/50 font-black tracking-widest mb-2 flex items-center gap-2"><TrendingUp size={14}/> Avg. Viability (DSCR)</p>
-          <p className="text-4xl font-black text-emerald-400">{analytics.avgDscr.toFixed(2)}x</p>
-          <p className="text-[10px] text-emerald-400/50 mt-2 font-bold uppercase tracking-widest">Healthy Portfolio Status</p>
-        </div>
-        <div className={`${GLOW_CARD} border-l-4 border-l-purple-500`}>
-          <p className="text-[10px] uppercase text-white/50 font-black tracking-widest mb-2 flex items-center gap-2"><PieChart size={14}/> Projected EBITDA</p>
-          <p className="text-4xl font-black text-purple-400">{analytics.avgEbitdaMargin}%</p>
-          <p className="text-[10px] text-purple-400/50 mt-2 font-bold uppercase tracking-widest">Average Margin</p>
-        </div>
-      </div>
+      {/* MIDDLE: Main Panel */}
+      <main className="flex-1 overflow-y-auto p-8">
+        <header className="mb-8 flex justify-between items-end">
+          <div>
+            <h2 className="text-white text-3xl font-black uppercase tracking-tight">Project Overview</h2>
+            <p className="text-white/40 text-xs font-bold tracking-widest uppercase mt-1">ID: {project?.id?.slice(0,8)} | Status: <span className="text-red-400">LEAD</span></p>
+          </div>
+          <button onClick={() => handleUpgradeClick('header_btn')} className="bg-[#D4AF37] text-black px-6 py-2 rounded-lg font-black uppercase tracking-widest text-xs hover:bg-white transition-all">
+            Upgrade to Pro
+          </button>
+        </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        {/* Cost Distribution Chart (Built with Tailwind) */}
-        <div className={`${GLOW_CARD} lg:col-span-2`}>
-          <h4 className="text-white font-black uppercase tracking-widest text-sm mb-6 flex items-center gap-2"><Layers className="text-[#D4AF37]"/> Portfolio CAPEX Distribution</h4>
-          <div className="space-y-6">
-            <div>
-              <div className="flex justify-between text-xs font-bold text-white/70 mb-2"><span>Civil & Infrastructure (45%)</span> <span>{formatINR(analytics.costDistribution.civil)}</span></div>
-              <div className="w-full bg-white/5 h-4 rounded-full overflow-hidden"><div className="bg-blue-500 h-full rounded-full" style={{width: '45%'}}></div></div>
-            </div>
-            <div>
-              <div className="flex justify-between text-xs font-bold text-white/70 mb-2"><span>Medical Equipment (35%)</span> <span>{formatINR(analytics.costDistribution.equipment)}</span></div>
-              <div className="w-full bg-white/5 h-4 rounded-full overflow-hidden"><div className="bg-emerald-500 h-full rounded-full" style={{width: '35%'}}></div></div>
-            </div>
-            <div>
-              <div className="flex justify-between text-xs font-bold text-white/70 mb-2"><span>MEP & Specialized Systems (20%)</span> <span>{formatINR(analytics.costDistribution.mep)}</span></div>
-              <div className="w-full bg-white/5 h-4 rounded-full overflow-hidden"><div className="bg-amber-500 h-full rounded-full" style={{width: '20%'}}></div></div>
-            </div>
+        {/* Visible KPIs */}
+        <div className="grid grid-cols-3 gap-6 mb-8">
+          <div className="bg-[#051626] border border-white/5 p-6 rounded-2xl">
+            <p className="text-white/40 text-xs uppercase font-bold tracking-widest mb-1">Total Est. Capex</p>
+            <p className="text-white text-3xl font-black">₹45.2 <span className="text-lg text-white/60">Cr</span></p>
+          </div>
+          <div className="bg-[#051626] border border-white/5 p-6 rounded-2xl">
+            <p className="text-white/40 text-xs uppercase font-bold tracking-widest mb-1">Built-Up Area</p>
+            <p className="text-white text-3xl font-black">85k <span className="text-lg text-white/60">Sq.Ft</span></p>
+          </div>
+          <div className="bg-[#051626] border border-white/5 p-6 rounded-2xl">
+            <p className="text-white/40 text-xs uppercase font-bold tracking-widest mb-1">Est. EBITDA (Y3)</p>
+            <p className="text-[#00E5FF] text-3xl font-black">28.4%</p>
           </div>
         </div>
 
-        {/* Predictive Risk Analytics */}
-        <div className={GLOW_CARD}>
-          <h4 className="text-white font-black uppercase tracking-widest text-sm mb-6 flex items-center gap-2"><Activity className="text-[#D4AF37]"/> Predictive Risk Scoring</h4>
-          <div className="flex items-end justify-between mb-8">
-            <div className="w-1/3 flex flex-col items-center gap-2">
-              <div className="w-full h-24 bg-red-500/20 rounded-t-xl relative flex items-end justify-center pb-2 border-b border-red-500/50"><span className="text-2xl font-black text-red-500">{analytics.riskProfile.high}</span></div>
-              <span className="text-[9px] uppercase tracking-widest font-black text-white/50">High Risk</span>
-            </div>
-            <div className="w-1/3 flex flex-col items-center gap-2">
-              <div className="w-full h-32 bg-amber-500/20 rounded-t-xl relative flex items-end justify-center pb-2 border-b border-amber-500/50"><span className="text-2xl font-black text-amber-500">{analytics.riskProfile.medium}</span></div>
-              <span className="text-[9px] uppercase tracking-widest font-black text-white/50">Medium</span>
-            </div>
-            <div className="w-1/3 flex flex-col items-center gap-2">
-              <div className="w-full h-40 bg-emerald-500/20 rounded-t-xl relative flex items-end justify-center pb-2 border-b border-emerald-500/50"><span className="text-2xl font-black text-emerald-400">{analytics.riskProfile.low}</span></div>
-              <span className="text-[9px] uppercase tracking-widest font-black text-white/50">Low Risk</span>
-            </div>
+        {/* Chart (Partial Visibility) */}
+        <div className="bg-[#051626] border border-white/5 p-6 rounded-2xl mb-8 relative">
+          <h3 className="text-white font-bold mb-4">Revenue Trajectory (10-Year Model)</h3>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={revData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" vertical={false} />
+                <XAxis dataKey="year" stroke="#ffffff40" tick={{fill: '#ffffff40', fontSize: 12}} />
+                <YAxis stroke="#ffffff40" tick={{fill: '#ffffff40', fontSize: 12}} />
+                <Tooltip contentStyle={{backgroundColor: '#010810', borderColor: '#D4AF37'}} />
+                {/* ONLY ONE LINE VISIBLE */}
+                <Line type="monotone" dataKey="revenue" stroke="#00E5FF" strokeWidth={3} dot={{r: 4, fill: '#00E5FF'}} />
+              </LineChart>
+            </ResponsiveContainer>
           </div>
-          <p className="text-xs text-white/60 leading-relaxed text-center">Projects with a Bank Approval Score &lt; 60 are flagged as High Risk due to poor DSCR or low equity.</p>
+          {/* Locked legend to tease */}
+          <div className="absolute top-6 right-6 flex gap-4 text-[10px] font-bold uppercase tracking-widest text-white/30">
+            <span className="flex items-center gap-1"><div className="w-2 h-2 bg-[#00E5FF] rounded-full"></div> Revenue</span>
+            <span className="flex items-center gap-1"><Lock size={10}/> DSCR Margin</span>
+            <span className="flex items-center gap-1"><Lock size={10}/> Debt Service</span>
+          </div>
         </div>
 
-      </div>
+        {/* Locked Interactive Tease Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <button onClick={() => handleUpgradeClick('card_simulator')} className="group text-left bg-gradient-to-br from-[#051626] to-[#010810] border border-white/5 hover:border-[#D4AF37]/50 p-6 rounded-2xl transition-all relative overflow-hidden">
+            <div className="absolute top-4 right-4 text-white/20 group-hover:text-[#D4AF37] transition-colors"><Lock size={20}/></div>
+            <Activity className="text-white/40 mb-4" size={24} />
+            <h4 className="text-white font-bold text-lg mb-2">War Simulator</h4>
+            <p className="text-white/40 text-xs mb-6 leading-relaxed">What happens if occupancy drops to 45% during year 2? Stress test your debt.</p>
+            <div className="flex items-center gap-2 text-[#D4AF37] text-xs font-bold uppercase tracking-widest">
+              Simulate Occupancy Drop <Play size={12} />
+            </div>
+          </button>
 
-      {/* Project Log Table */}
-      <div className={`${GLOW_CARD} !p-0 overflow-hidden`}>
-         <div className="p-6 md:p-8 border-b border-white/5 flex justify-between items-center bg-[#010810]/50">
-           <h3 className="text-lg font-black uppercase tracking-widest text-[#D4AF37]">Recent Project Feasibility Logs</h3>
-           <button onClick={() => setActiveTab('estimator')} className="px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-[10px] font-black uppercase tracking-widest hover:bg-white/10 transition-colors text-white">Create New</button>
-         </div>
-         {analytics.raw.length === 0 ? (
-           <div className="p-10 text-center text-white/40 font-bold uppercase text-xs tracking-widest">No projects saved yet.</div>
-         ) : (
-           <div className="overflow-x-auto">
-             <table className="w-full text-left whitespace-nowrap">
-               <thead className="bg-white/5 text-[10px] uppercase tracking-widest text-white/50">
-                 <tr>
-                   <th className="p-6">Client / Project</th>
-                   <th className="p-6">Scale</th>
-                   <th className="p-6 text-right">Est. CAPEX</th>
-                   <th className="p-6 text-center">AI Risk Status</th>
-                 </tr>
-               </thead>
-               <tbody className="text-sm divide-y divide-white/5">
-                 {analytics.raw.slice(0, 5).map((p, idx) => {
-                   const loanScore = p.engine?.loanScore || 0;
-                   const isHighRisk = loanScore < 60;
-                   const isLowRisk = loanScore >= 80;
-                   return (
-                     <tr key={idx} className="hover:bg-white/5 transition-colors cursor-pointer">
-                       <td className="p-6">
-                         <div className="font-black text-white">{p.project_name || `Project Protocol ${idx + 1}`}</div>
-                         <div className="text-[10px] uppercase tracking-widest mt-1 text-white/40">{new Date(p.created_at).toLocaleDateString()}</div>
-                       </td>
-                       <td className="p-6">
-                         <div className="font-black text-[#D4AF37]">{p.config?.beds} Beds</div>
-                         <div className="text-[10px] text-white/40 font-bold tracking-widest uppercase mt-1">Multi-Specialty</div>
-                       </td>
-                       <td className="p-6 font-black text-white text-right">{formatINR(p.engine?.totalProjectCost || 0)}</td>
-                       <td className="p-6 text-center">
-                         {isLowRisk ? (
-                           <span className="inline-flex items-center gap-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-3 py-1.5 rounded text-[10px] font-black uppercase tracking-widest"><ShieldCheck size={12}/> Bankable</span>
-                         ) : isHighRisk ? (
-                           <span className="inline-flex items-center gap-1 bg-red-500/10 text-red-500 border border-red-500/30 px-3 py-1.5 rounded text-[10px] font-black uppercase tracking-widest"><ShieldAlert size={12}/> High Risk</span>
-                         ) : (
-                           <span className="inline-flex items-center gap-1 bg-amber-500/10 text-amber-500 border border-amber-500/30 px-3 py-1.5 rounded text-[10px] font-black uppercase tracking-widest"><AlertTriangle size={12}/> Needs Optimization</span>
-                         )}
-                       </td>
-                     </tr>
-                   );
-                 })}
-               </tbody>
-             </table>
-           </div>
-         )}
-      </div>
+          <button onClick={() => handleUpgradeClick('card_boq')} className="group text-left bg-gradient-to-br from-[#051626] to-[#010810] border border-white/5 hover:border-[#D4AF37]/50 p-6 rounded-2xl transition-all relative overflow-hidden">
+            <div className="absolute top-4 right-4 text-white/20 group-hover:text-[#D4AF37] transition-colors"><Lock size={20}/></div>
+            <Database className="text-white/40 mb-4" size={24} />
+            <h4 className="text-white font-bold text-lg mb-2">Smart BOQ</h4>
+            <p className="text-white/40 text-xs mb-6 leading-relaxed">145 critical medical equipment items identified based on your speciality.</p>
+            <div className="flex items-center gap-2 text-[#D4AF37] text-xs font-bold uppercase tracking-widest">
+              View Equipment List <Play size={12} />
+            </div>
+          </button>
 
+          <button onClick={() => handleUpgradeClick('card_dpr')} className="group text-left bg-gradient-to-br from-[#051626] to-[#D4AF37]/10 border border-white/5 hover:border-[#D4AF37] p-6 rounded-2xl transition-all relative overflow-hidden">
+            <div className="absolute top-4 right-4 text-[#D4AF37]"><Lock size={20}/></div>
+            <FileText className="text-[#D4AF37] mb-4" size={24} />
+            <h4 className="text-white font-bold text-lg mb-2">Export DPR</h4>
+            <p className="text-white/60 text-xs mb-6 leading-relaxed">Your Bankable Detailed Project Report is fully generated and ready for download.</p>
+            <div className="flex items-center gap-2 text-black bg-[#D4AF37] px-4 py-2 w-max rounded-lg text-xs font-black uppercase tracking-widest">
+              Download PDF
+            </div>
+          </button>
+        </div>
+      </main>
+
+      {/* RIGHT: FOMO Panel */}
+      <aside className="w-80 hidden lg:block">
+        <FomoPanel project={project} />
+      </aside>
+
+      <UpgradeModal 
+        isOpen={isUpgradeOpen} 
+        onClose={() => setIsUpgradeOpen(false)} 
+        projectId={project?.id} 
+      />
     </div>
   );
 }

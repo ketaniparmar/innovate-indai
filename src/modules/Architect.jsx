@@ -1,210 +1,269 @@
-import React from 'react';
-import { Cpu, Zap, Layers, Grid, FileText, ShieldCheck, CheckCircle2, Activity, Settings, Download } from 'lucide-react';
+'use client'; // Mandatory for Next.js App Router when using hooks
 
-export default function Architect({ config, archInputs, setArchInputs, engine, setActiveTab }) {
-  
-  if (!engine) return <div className="p-10 text-white">Loading Architect Engine...</div>;
+import React, { useState, useMemo, useEffect } from 'react';
+// Assuming these paths match your actual structure. Adjust if necessary.
+import { useHospitalStore } from '../store'; 
+import { useAuth } from '../hooks/useAuth';
+import { supabase } from '../supabase';
+// import { trackEvent } from '../utils/revenue-engine'; // Uncomment if revenue-engine is fully implemented
+import { 
+  Grid, BrainCircuit, ShieldCheck, Download, Layers, 
+  Map, ArrowRight, Lock, FileText, Activity, Zap, 
+  Image as ImageIcon, Crosshair, Box, Loader2
+} from 'lucide-react';
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
+
+// ============================================================================
+// 1. CONSTANTS & AI WEIGHTS
+// ============================================================================
+const CLINICAL_SPECIALTIES = [
+  { id: 'gen', label: 'General / Multi-Specialty', shift: {} },
+  { id: 'trauma', label: 'Trauma & Emergency', shift: { ER: 0.08, ICU: 0.05, IPD: -0.10, OPD: -0.03 } },
+  { id: 'cardio', label: 'Cardiology (Cath Labs)', shift: { OT: 0.05, ICU: 0.05, IPD: -0.08, Support: -0.02 } },
+  { id: 'maternity', label: 'Maternity & NICU', shift: { IPD: 0.05, OT: -0.02, ICU: 0.02, ER: -0.05 } },
+  { id: 'onco', label: 'Oncology (Radiotherapy)', shift: { Diagnostics: 0.10, OPD: 0.05, ER: -0.10, Support: -0.05 } }
+];
+
+const BASE_ZONING = {
+  IPD: 0.35,          // Inpatient Wards
+  OPD: 0.15,          // Outpatient Clinics
+  Diagnostics: 0.10,  // Radiology, Pathology
+  OT: 0.08,           // Operation Theaters
+  ICU: 0.07,          // Critical Care
+  ER: 0.05,           // Emergency Room
+  Support: 0.20       // Admin, MEP, Circulation, Dietary
+};
+
+// Upgraded to a more "Data Terminal" color palette
+const ZONE_COLORS = {
+  IPD: '#3B82F6', OPD: '#10B981', Diagnostics: '#8B5CF6', 
+  OT: '#D4AF37', ICU: '#EF4444', ER: '#EC4899', Support: '#374151'
+};
+
+export default function Architect() {
+  const { config } = useHospitalStore();
+  const { hasAccess } = useAuth();
+  const [selectedSpecialties, setSelectedSpecialties] = useState(['gen']);
+  const [isCalculating, setIsCalculating] = useState(false); // UX Enhancement
+
+  // --- ANALYTICS ---
+  useEffect(() => {
+    // trackEvent('ARCHITECT_ENGINE_VIEWED', { beds: config.beds, area: config.areaSqFt });
+  }, [config.beds, config.areaSqFt]);
+
+  // ============================================================================
+  // 2. EVENT HANDLERS & UX SIMULATION
+  // ============================================================================
+  const toggleSpecialty = (id) => {
+    setIsCalculating(true); // Trigger "Thinking" state
+    
+    setTimeout(() => {
+      setSelectedSpecialties(prev => {
+        if (id === 'gen') return ['gen'];
+        const newSpecs = prev.includes(id) ? prev.filter(s => s !== id) : [...prev.filter(s => s !== 'gen'), id];
+        if (newSpecs.length === 0) return ['gen'];
+        return newSpecs;
+      });
+      // trackEvent('ARCHITECT_SPECIALTY_TOGGLED', { specialty: id });
+      setIsCalculating(false);
+    }, 600); // 600ms artificial delay to make the AI feel substantial
+  };
+
+  const handleExport = (type) => {
+    // trackEvent('ARCHITECT_EXPORT_CLICKED', { export_type: type });
+    if (!hasAccess('pro')) {
+      window.open(`https://wa.me/919879576332?text=I want to upgrade to PRO to export my JSON layout and AI prompts for my ${config.beds}-bed project.`, '_blank');
+    } else {
+      alert(`Exporting ${type}...`);
+    }
+  };
+
+  // ============================================================================
+  // 3. AI SPATIAL ENGINE LOGIC
+  // ============================================================================
+  const layoutData = useMemo(() => {
+    let currentZoning = { ...BASE_ZONING };
+    
+    selectedSpecialties.forEach(specId => {
+      const specialty = CLINICAL_SPECIALTIES.find(s => s.id === specId);
+      if (specialty && specialty.shift) {
+        Object.entries(specialty.shift).forEach(([zone, shiftValue]) => {
+          currentZoning[zone] += shiftValue;
+        });
+      }
+    });
+
+    const totalWeight = Object.values(currentZoning).reduce((acc, val) => acc + val, 0);
+    const normalizedZoning = {};
+    Object.keys(currentZoning).forEach(key => {
+      normalizedZoning[key] = currentZoning[key] / totalWeight;
+    });
+
+    const zones = Object.entries(normalizedZoning).map(([name, ratio]) => ({
+      name,
+      ratio: ratio,
+      sqFt: Math.round(config.areaSqFt * ratio),
+      color: ZONE_COLORS[name]
+    })).sort((a, b) => b.sqFt - a.sqFt);
+
+    let insight = `Based on NABH guidelines for a ${config.beds}-bed facility, `;
+    if (selectedSpecialties.includes('trauma')) insight += `we auto-expanded the ER and ICU footprints by 13% for high-acuity polytrauma influx. `;
+    if (selectedSpecialties.includes('onco')) insight += `heavy diagnostic bunker space (Linac/PET-CT) has been provisioned, increasing the diagnostic zone to ${(normalizedZoning.Diagnostics * 100).toFixed(1)}%. `;
+    if (config.areaSqFt / config.beds < 450) insight += `Warning: Overall Area-to-Bed ratio is tight. Circulation zones require strict value-engineering.`;
+
+    const prompt = `/imagine prompt: Architectural floor plan blueprint, modern ${config.beds}-bed ${selectedSpecialties.includes('trauma') ? 'trauma ' : ''}hospital, highly detailed zoning diagram. Top-down orthographic view. Distinct color-coded zones: ${zones.slice(0,4).map(z => z.name).join(', ')}. Technical CAD drawing style, clean lines, dark blueprint background, high resolution, 8k --ar 16:9 --v 6.0`;
+
+    return { zones, insight, prompt };
+  }, [config.beds, config.areaSqFt, selectedSpecialties]);
 
   return (
-    <div className="space-y-12 animate-in fade-in duration-500">
+    <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in duration-700 pb-32">
       
-      {/* --- TOP SECTION: AI PLANNING ENGINE FORM --- */}
-      <div className="bg-[#0A2540]/40 border border-[#D4AF37]/20 p-6 md:p-8 rounded-2xl md:rounded-[30px] shadow-xl">
-        <div className="flex items-center gap-4 mb-2">
-          <Cpu className="w-8 h-8 text-[#D4AF37]" />
-          <h3 className="text-2xl font-black text-white tracking-tighter">AI Planning Engine</h3>
+      {/* ------------------------------------------------------------------------
+          HEADER
+      ------------------------------------------------------------------------- */}
+      <div className="bg-[#051626] border border-white/10 p-8 rounded-[30px] flex flex-col md:flex-row items-center justify-between shadow-2xl gap-6">
+        <div>
+          <h2 className="text-3xl md:text-4xl font-black uppercase tracking-tighter text-white flex items-center gap-3">
+            <BrainCircuit className="text-[#00E5FF]" size={36}/> AI Spatial <span className="text-white/50">Architect</span>
+          </h2>
+          <p className="text-white/60 text-sm font-bold mt-2">
+            Dynamic spatial planning engine. Allocating {config.areaSqFt.toLocaleString()} Sq.Ft across {config.beds} beds.
+          </p>
         </div>
-        <p className="text-white/60 text-sm mb-8">A concept-to-DPR accelerator. Reduce months of planning to hours by embedding NABH rules directly into the AI design logic.</p>
-        
-        <div className="bg-[#051626] border border-white/5 rounded-2xl p-6 md:p-8">
-          <h4 className="text-[#D4AF37] font-black uppercase tracking-widest text-sm flex items-center gap-2 mb-6">
-            <Zap size={16}/> Step 1: Define Project Parameters
-          </h4>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-            <div>
-              <label className="block text-[10px] text-white/50 font-black uppercase tracking-widest mb-2">Land Area (Sq.Ft)</label>
-              <input type="text" value={archInputs.landArea} onChange={e=>setArchInputs({...archInputs, landArea: e.target.value})} className="w-full bg-[#010810] border border-white/10 p-4 rounded-xl text-white font-bold outline-none focus:border-[#D4AF37]/50 transition-colors" />
-            </div>
-            <div>
-              <label className="block text-[10px] text-white/50 font-black uppercase tracking-widest mb-2">Bed Capacity</label>
-              <input type="text" value={config.beds} disabled className="w-full bg-[#010810] border border-white/10 p-4 rounded-xl text-white/50 font-bold outline-none cursor-not-allowed" />
-            </div>
-            <div>
-              <label className="block text-[10px] text-white/50 font-black uppercase tracking-widest mb-2">Number of Floors</label>
-              <input type="text" value={archInputs.floors} onChange={e=>setArchInputs({...archInputs, floors: e.target.value})} className="w-full bg-[#010810] border border-white/10 p-4 rounded-xl text-white font-bold outline-none focus:border-[#D4AF37]/50 transition-colors" />
-            </div>
-            <div>
-              <label className="block text-[10px] text-white/50 font-black uppercase tracking-widest mb-2">City & Local By-Laws</label>
-              <select className="w-full bg-[#010810] border border-white/10 p-4 rounded-xl text-white font-bold outline-none focus:border-[#D4AF37]/50 transition-colors">
-                <option>Surat (GDCR Rules)</option>
-                <option>Ahmedabad (AMC By-laws)</option>
-                <option>Mumbai (BMC Guidelines)</option>
-              </select>
-            </div>
-          </div>
-          
-          <div className="mb-6">
-            <label className="block text-[10px] text-white/50 font-black uppercase tracking-widest mb-2">Required Specialties & Departments</label>
-            <input type="text" value={archInputs.specialties} onChange={e=>setArchInputs({...archInputs, specialties: e.target.value})} className="w-full bg-[#010810] border border-white/10 p-4 rounded-xl text-white font-bold outline-none focus:border-[#D4AF37]/50 transition-colors" />
-          </div>
-          
-         <div className="mb-8">
-            <label className="block text-[10px] text-white/50 font-black uppercase tracking-widest mb-2">Parking Requirements</label>
-            <select 
-              value={archInputs.parking} 
-              onChange={e=>setArchInputs({...archInputs, parking: e.target.value})} 
-              className="w-full bg-[#010810] border border-white/10 p-4 rounded-xl text-white font-bold outline-none focus:border-[#D4AF37]/50 transition-colors"
-            >
-              <option>Basement + Surface Parking (Standard)</option>
-              <option>Stilt Parking (Ground Floor Dedicated)</option>
-              <option>Mechanized / Puzzle Parking (Tight Urban Spaces)</option>
-              <option>Multi-level Car Parking (MLCP - Standalone)</option>
-              <option>Off-site Leased Parking (With Valet Service)</option>
-            </select>
-          </div>
-
-          <button className="w-full py-4 bg-[#D4AF37] text-[#051626] rounded-xl font-black uppercase tracking-widest flex justify-center items-center gap-3 hover:scale-[1.02] shadow-[0_0_20px_rgba(212,175,55,0.3)] transition-transform">
-            <Cpu size={18}/> Run AI Optimization & Download 2D Plan
-          </button>
+        <div className="text-right bg-[#010810] p-4 rounded-2xl border border-white/5">
+          <p className="text-[10px] text-[#D4AF37] font-black uppercase tracking-widest mb-1">Gross Area / Bed</p>
+          <p className={`text-3xl font-black ${(config.areaSqFt / config.beds) >= 500 ? 'text-emerald-400' : 'text-amber-400'}`}>
+            {Math.round(config.areaSqFt / config.beds)} <span className="text-lg text-white/30">Sq.Ft</span>
+          </p>
         </div>
       </div>
 
-      {/* --- BOTTOM SECTION: ASYMMETRIC BENTO BOX LAYOUT --- */}
-      <div className="space-y-6">
+      {/* ------------------------------------------------------------------------
+          MAIN INTERFACE
+      ------------------------------------------------------------------------- */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         
-        {/* Header */}
-        <div className="mb-8 border-b border-white/10 pb-6">
-          <h3 className="text-3xl font-black text-white uppercase tracking-tighter mb-2">Verified <span className="text-[#D4AF37]">AI Outputs</span></h3>
-          <p className="text-white/60 text-sm">AI-generated deliverables aligned with NABH standards, ready for execution and approvals.</p>
-        </div>
-
-        <div className="flex flex-col gap-6">
+        {/* LEFT COLUMN: Inputs & AI Insights */}
+        <div className="lg:col-span-5 space-y-6">
           
-          {/* 🟦 Top Row: Massive Full-Width Zoning Card (Blue) */}
-          <div className="bg-[#051626] border border-blue-500/20 p-6 md:p-8 rounded-[30px] hover:border-blue-500/60 transition-all duration-300 group shadow-[0_0_15px_rgba(59,130,246,0.05)] flex flex-col lg:flex-row gap-8">
-            <div className="flex-1 flex flex-col">
-              <div className="flex items-center gap-4 mb-4">
-                <div className="w-12 h-12 bg-blue-500/10 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform"><Layers className="text-blue-400 w-6 h-6"/></div>
-                <h4 className="text-xl md:text-2xl font-black text-white uppercase tracking-widest group-hover:text-blue-400 transition-colors">
-                  Zoning Diagrams <br/><span className="text-[11px] text-white/50 normal-case tracking-normal">(Public, Clinical)</span>
-                </h4>
-              </div>
-              <p className="text-sm text-white/60 mb-6 leading-relaxed">AI-generated zoning layouts separating public, semi-restricted, and clinical areas for optimal hospital flow.</p>
-              
-              <p className="text-[10px] text-blue-400 font-black uppercase tracking-widest mb-3">Key Inclusions</p>
-              <ul className="space-y-3 mb-8 flex-1">
-                <li className="text-xs text-white/80 font-bold flex items-center gap-3"><div className="w-2 h-2 rounded-sm bg-blue-400"></div> Public vs Clinical zoning</li>
-                <li className="text-xs text-white/80 font-bold flex items-center gap-3"><div className="w-2 h-2 rounded-sm bg-blue-400"></div> Patient flow mapping</li>
-                <li className="text-xs text-white/80 font-bold flex items-center gap-3"><div className="w-2 h-2 rounded-sm bg-amber-500"></div> Emergency access planning</li>
-                <li className="text-xs text-white/80 font-bold flex items-center gap-3"><div className="w-2 h-2 rounded-sm bg-emerald-400"></div> Infection control zoning</li>
-              </ul>
-              
-              <div className="flex flex-col sm:flex-row gap-4 mt-auto">
-                <button className="px-6 py-3 bg-[#D4AF37] text-black rounded-lg text-xs font-black uppercase tracking-widest hover:scale-105 transition-transform shadow-[0_0_15px_rgba(212,175,55,0.2)]">View Zoning Diagram</button>
-                <button className="px-6 py-3 bg-[#0A2540] text-white hover:bg-white/10 rounded-lg text-xs font-bold uppercase tracking-widest transition border border-white/5">Export PDF</button>
-              </div>
+          {/* Specialty Selector */}
+          <div className="bg-[#051626] border border-white/5 p-8 rounded-3xl shadow-xl">
+            <h3 className="text-[10px] font-black uppercase tracking-widest text-white/50 mb-4 flex items-center gap-2"><Crosshair size={14}/> Define Clinical Mix</h3>
+            <div className="flex flex-wrap gap-2">
+              {CLINICAL_SPECIALTIES.map(spec => (
+                <button
+                  key={spec.id}
+                  onClick={() => toggleSpecialty(spec.id)}
+                  disabled={isCalculating}
+                  className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all border ${
+                    selectedSpecialties.includes(spec.id) 
+                    ? 'bg-[#00E5FF]/10 border-[#00E5FF] text-[#00E5FF] shadow-[0_0_15px_rgba(0,229,255,0.2)]' 
+                    : 'bg-[#010810] border-white/10 text-white/40 hover:border-white/30 hover:text-white'
+                  }`}
+                >
+                  {spec.label}
+                </button>
+              ))}
             </div>
+          </div>
+
+          {/* AI Strategy Output */}
+          <div className="bg-gradient-to-br from-[#051626] to-[#010810] border border-[#00E5FF]/30 p-6 rounded-3xl relative overflow-hidden transition-all duration-300">
+            <div className="absolute top-0 right-0 p-4 opacity-10"><Zap size={80} className="text-[#00E5FF] animate-pulse"/></div>
+            <h3 className="text-xs font-black uppercase tracking-widest text-[#00E5FF] mb-3 flex items-center gap-2">
+              {isCalculating ? <Loader2 size={14} className="animate-spin" /> : <Activity size={14} />} 
+              {isCalculating ? 'Recalculating Matrix...' : 'AI Spatial Strategy'}
+            </h3>
+            <p className={`text-sm font-bold text-white/80 leading-relaxed relative z-10 transition-opacity duration-300 ${isCalculating ? 'opacity-30' : 'opacity-100'}`}>
+              "{layoutData.insight}"
+            </p>
+          </div>
+
+        </div>
+
+        {/* RIGHT COLUMN: Data Visualization & Export */}
+        <div className="lg:col-span-7 space-y-6">
+          
+          <div className={`bg-[#051626] border border-white/5 p-8 rounded-3xl shadow-xl transition-opacity duration-300 ${isCalculating ? 'opacity-50' : 'opacity-100'}`}>
+            <h3 className="text-sm font-black uppercase tracking-widest text-white mb-6 flex items-center gap-2"><Layers size={16} className="text-[#D4AF37]"/> Zoning Matrix Breakdown</h3>
             
-            {/* Image Injection: Blue Zoning */}
-            <div className="lg:w-[55%] min-h-[250px] bg-[#010810] rounded-2xl border border-white/10 overflow-hidden relative flex items-center justify-center group/img">
-               <img src="/zoning-blue.jpg" alt="Zoning Diagram" className="w-full h-full object-cover opacity-80 group-hover/img:opacity-100 transition-opacity duration-300" />
-               <div className="absolute inset-0 bg-gradient-to-br from-blue-900/40 to-transparent group-hover/img:opacity-0 transition-opacity"></div>
+            <div className="flex flex-col md:flex-row items-center gap-8">
+              {/* Donut Chart */}
+              <div className="w-56 h-56 shrink-0 relative">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={layoutData.zones} dataKey="sqFt" innerRadius={70} outerRadius={90} stroke="none" paddingAngle={2}>
+                      {layoutData.zones.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <RechartsTooltip 
+                      formatter={(value) => `${value.toLocaleString()} Sq.Ft`}
+                      contentStyle={{ backgroundColor: '#010810', border: '1px solid #ffffff20', borderRadius: '12px', fontWeight: 'bold' }}
+                      itemStyle={{ color: '#fff' }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                  <span className="text-[10px] font-black uppercase text-white/40 tracking-widest">Total</span>
+                  <span className="text-xl font-black text-white">{config.areaSqFt >= 100000 ? `${(config.areaSqFt/100000).toFixed(1)}L` : (config.areaSqFt/1000).toFixed(0) + 'K'}</span>
+                </div>
+              </div>
+
+              {/* Data List */}
+              <div className="w-full space-y-3">
+                {layoutData.zones.map(zone => (
+                  <div key={zone.name} className="flex items-center justify-between text-xs font-bold bg-[#010810] p-3 rounded-xl border border-white/5">
+                    <div className="flex items-center gap-3">
+                      <div className="w-3 h-3 rounded-full shadow-[0_0_8px_rgba(0,0,0,0.5)]" style={{ backgroundColor: zone.color, boxShadow: `0 0 10px ${zone.color}40` }}></div>
+                      <span className="text-white/90">{zone.name}</span>
+                    </div>
+                    <div className="flex items-center gap-6">
+                      <span className="text-white/40 font-mono">{(zone.ratio * 100).toFixed(1)}%</span>
+                      <span className="text-[#D4AF37] w-20 text-right font-mono">{zone.sqFt.toLocaleString()} sf</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
 
-          {/* 🟩 & 🟨 Bottom Row: 50/50 Split Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            
-            {/* Card B: Department Layouts (Green) */}
-            <div className="bg-[#051626] border border-emerald-500/20 p-6 md:p-8 rounded-[30px] hover:border-emerald-500/60 transition-all duration-300 group shadow-[0_0_15px_rgba(16,185,129,0.05)] flex flex-col">
-              <div className="flex items-center gap-4 mb-4">
-                <div className="w-12 h-12 bg-emerald-500/10 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform"><Grid className="text-emerald-400 w-6 h-6"/></div>
-                <h4 className="text-lg font-black text-white uppercase tracking-widest group-hover:text-emerald-400 transition-colors">Department & <br/>Room Layouts</h4>
-              </div>
-              <p className="text-xs text-white/50 mb-6 leading-relaxed">Detailed layouts with optimized room sizes and adjacency logic.</p>
+          {/* ------------------------------------------------------------------------
+              GATED EXPORT & PROMPT GENERATOR
+          ------------------------------------------------------------------------- */}
+          <div className="relative overflow-hidden rounded-3xl border border-[#D4AF37]/20 bg-[#010810] p-8">
+            <div className={`transition-all duration-700 ${!hasAccess('pro') ? 'blur-[8px] opacity-40 pointer-events-none select-none' : ''}`}>
+              <h3 className="text-sm font-black uppercase tracking-widest text-white mb-2 flex items-center gap-2"><ImageIcon size={16} className="text-[#D4AF37]"/> Generated Prompts</h3>
+              <p className="text-[10px] text-white/40 font-bold uppercase tracking-widest mb-4">For Midjourney v6 / Stable Diffusion</p>
               
-              {/* Image Injection: Green Layout */}
-              <div className="w-full h-32 bg-[#010810] rounded-xl border border-white/10 mb-6 flex items-center justify-center overflow-hidden">
-                 <img src="/layout-green.jpg" alt="Room Layouts" className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity" />
+              <div className="bg-[#051626] border border-white/10 p-5 rounded-xl mb-6">
+                <code className="text-xs text-[#00E5FF] font-mono leading-relaxed select-all block">{layoutData.prompt}</code>
               </div>
 
-              <p className="text-[10px] text-emerald-400 font-black uppercase tracking-widest mb-3">Key Inclusions</p>
-              <ul className="space-y-3 mb-8 flex-1 grid grid-cols-1 sm:grid-cols-2 gap-x-2 gap-y-3">
-                <li className="text-[10px] text-white/70 font-bold flex items-start gap-2"><div className="w-1.5 h-1.5 rounded-sm bg-emerald-400 mt-1 shrink-0"></div> OPD, ICU, OT Plans</li>
-                <li className="text-[10px] text-white/70 font-bold flex items-start gap-2"><div className="w-1.5 h-1.5 rounded-sm bg-emerald-400 mt-1 shrink-0"></div> Room-wise area</li>
-                <li className="text-[10px] text-white/70 font-bold flex items-start gap-2"><div className="w-1.5 h-1.5 rounded-sm bg-emerald-400 mt-1 shrink-0"></div> Equip. Ready Blocks</li>
-                <li className="text-[10px] text-white/70 font-bold flex items-start gap-2"><div className="w-1.5 h-1.5 rounded-sm bg-emerald-400 mt-1 shrink-0"></div> Staff circulation</li>
-              </ul>
-              
-              <div className="flex flex-col sm:flex-row gap-3 mt-auto">
-                <button className="flex-1 py-3 bg-[#D4AF37] text-black rounded-lg text-[10px] font-black uppercase tracking-widest hover:scale-105 transition-transform">Explore Layouts</button>
-                <button className="flex-1 py-3 bg-[#0A2540] border border-white/5 text-white/50 hover:text-white rounded-lg text-[10px] font-bold uppercase tracking-widest transition">Export CAD/PDF</button>
+              <div className="flex gap-4">
+                <button className="flex-1 py-4 bg-white/5 text-white hover:bg-white/10 transition-colors font-black uppercase text-[10px] tracking-widest rounded-xl flex items-center justify-center gap-2 border border-white/10">
+                  <Box size={14}/> Download Layout JSON
+                </button>
               </div>
             </div>
 
-            {/* Card C: Space Reports (Gold) */}
-            <div className="bg-[#051626] border border-[#D4AF37]/20 p-6 md:p-8 rounded-[30px] hover:border-[#D4AF37]/60 transition-all duration-300 group shadow-[0_0_15px_rgba(212,175,55,0.05)] flex flex-col">
-              <div className="flex items-center gap-4 mb-4">
-                <div className="w-12 h-12 bg-[#D4AF37]/10 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform"><FileText className="text-[#D4AF37] w-6 h-6"/></div>
-                <h4 className="text-lg font-black text-white uppercase tracking-widest group-hover:text-[#D4AF37] transition-colors">Space Reports & <br/>DPR Data</h4>
+            {/* UPSELL OVERLAY */}
+            {!hasAccess('pro') && (
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-gradient-to-t from-[#010810] via-[#010810]/90 to-transparent p-6 text-center">
+                <Lock className="text-[#D4AF37] mb-4 drop-shadow-[0_0_15px_rgba(212,175,55,0.5)]" size={40} />
+                <h3 className="text-2xl font-black uppercase tracking-tight text-white mb-2">Architectural Toolkit</h3>
+                <p className="text-white/60 text-xs font-bold mb-8 max-w-md leading-relaxed">
+                  Upgrade to PRO to unlock structured layout JSON files, exact NABH compliance dimensions, and AI-optimized image generation prompts.
+                </p>
+                <button onClick={() => handleExport('json_prompt')} className="px-8 py-4 bg-gradient-to-r from-[#D4AF37] to-amber-500 text-black font-black uppercase tracking-widest text-[11px] rounded-xl hover:scale-105 transition-transform flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(212,175,55,0.3)]">
+                  <Download size={16}/> Upgrade to PRO
+                </button>
               </div>
-              <p className="text-xs text-white/50 mb-6 leading-relaxed">Comprehensive data tables for planning, budgeting, and bank approvals.</p>
-              
-              {/* Image Injection: Gold Report */}
-              <div className="w-full h-32 bg-[#010810] rounded-xl border border-white/10 mb-6 flex items-center justify-center overflow-hidden">
-                 <img src="/report-gold.jpg" alt="Space Reports" className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity" />
-              </div>
-
-              <p className="text-[10px] text-[#D4AF37] font-black uppercase tracking-widest mb-3">Key Inclusions</p>
-              <ul className="space-y-3 mb-8 flex-1">
-                <li className="text-[10px] text-white/70 font-bold flex items-center gap-3"><div className="w-1.5 h-1.5 rounded-sm bg-[#D4AF37]"></div> Dept. wise area statements</li>
-                <li className="text-[10px] text-white/70 font-bold flex items-center gap-3"><div className="w-1.5 h-1.5 rounded-sm bg-[#D4AF37]"></div> Built-up area calculations</li>
-                <li className="text-[10px] text-white/70 font-bold flex items-center gap-3"><div className="w-1.5 h-1.5 rounded-sm bg-[#D4AF37]"></div> Cost estimation inputs</li>
-                <li className="text-[10px] text-white/70 font-bold flex items-center gap-3"><div className="w-1.5 h-1.5 rounded-sm bg-[#D4AF37]"></div> NABH compliance checklist</li>
-              </ul>
-              
-              <div className="flex flex-col sm:flex-row gap-3 mt-auto">
-                <button className="flex-1 py-3 bg-[#D4AF37] text-black rounded-lg text-[10px] font-black uppercase tracking-widest hover:scale-105 transition-transform">View Reports</button>
-                <button className="flex-1 py-3 bg-[#8B6508] border border-[#D4AF37]/50 text-white rounded-lg text-[10px] font-bold uppercase tracking-widest transition hover:bg-[#D4AF37] hover:text-black">Get Approved Plans</button>
-              </div>
-            </div>
-
+            )}
           </div>
-        </div>
 
-        {/* Trust Badge & Features Strip & CTA */}
-        <div className="bg-gradient-to-r from-amber-500/20 to-[#0A2540] border border-amber-500/40 p-6 md:p-8 rounded-2xl flex flex-col md:flex-row items-center gap-6 shadow-xl relative overflow-hidden mt-8">
-          <div className="w-16 h-16 bg-amber-500/20 rounded-full flex items-center justify-center shrink-0 border border-amber-500/30">
-            <ShieldCheck className="w-8 h-8 text-amber-400" />
-          </div>
-          <div className="flex-1 text-center md:text-left">
-            <h4 className="text-xl font-black text-amber-400 uppercase tracking-widest mb-2">100% NABH Compliant</h4>
-            <p className="text-white/80 text-sm leading-relaxed mb-4">All outputs are generated using embedded 6th Edition guidelines and validated planning logic to ensure instant medical board approval readiness.</p>
-            <div className="flex flex-wrap justify-center md:justify-start gap-3">
-              <span className="bg-black/30 border border-white/10 px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-widest text-emerald-400 flex items-center gap-1.5"><CheckCircle2 size={12}/> Auto Rule Validation</span>
-              <span className="bg-black/30 border border-white/10 px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-widest text-emerald-400 flex items-center gap-1.5"><CheckCircle2 size={12}/> Medical Board Ready</span>
-              <span className="bg-black/30 border border-white/10 px-4 py-1.5 rounded-full text-[10px] font-bold uppercase tracking-widest text-emerald-400 flex items-center gap-1.5"><CheckCircle2 size={12}/> Error-Free Logic</span>
-            </div>
-          </div>
         </div>
-
-        <div className="flex flex-wrap justify-center gap-x-8 gap-y-4 py-8 border-y border-white/5 my-8">
-          <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-widest text-white/60"><Zap size={16} className="text-[#D4AF37]"/> Instant Generation</span>
-          <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-widest text-white/60"><Activity size={16} className="text-[#D4AF37]"/> Real-Time Updates</span>
-          <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-widest text-white/60"><Layers size={16} className="text-[#D4AF37]"/> Data-Backed Logic</span>
-          <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-widest text-white/60"><Settings size={16} className="text-[#D4AF37]"/> Specialty Customization</span>
-        </div>
-
-        <div className="bg-[#010810] border border-white/10 p-8 md:p-12 rounded-3xl text-center shadow-2xl relative overflow-hidden">
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-blue-500 via-emerald-500 to-[#D4AF37]"></div>
-            <h3 className="text-2xl md:text-3xl font-black uppercase tracking-tighter text-white mb-8 mt-2">Ready to Download Your Hospital Plan?</h3>
-            <div className="flex flex-col sm:flex-row justify-center items-center gap-4">
-              <button className="w-full sm:w-auto px-8 py-4 bg-[#D4AF37] text-black rounded-xl font-black text-xs uppercase tracking-widest hover:scale-105 transition-transform shadow-[0_0_20px_rgba(212,175,55,0.4)] flex items-center justify-center gap-2"><Cpu size={16}/> Run AI Optimization</button>
-              <button onClick={() => setActiveTab('dpr')} className="w-full sm:w-auto px-8 py-4 bg-white/5 border border-white/20 text-white rounded-xl font-black text-xs uppercase tracking-widest hover:bg-white/10 transition-colors flex items-center justify-center gap-2"><Download size={16}/> Download Full DPR</button>
-            </div>
-        </div>
-
       </div>
     </div>
   );

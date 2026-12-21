@@ -1,11 +1,8 @@
-# Dependencies
 node_modules/
+**/node_modules/
+.next/
+**/.next/
+dist/
+innovate-os/
 .env
 .env.local
-
-# Build outputs
-dist/
-build/
-
-# Supabase local config
-.supabase/
