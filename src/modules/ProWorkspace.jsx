@@ -1,165 +1,349 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  LayoutDashboard, Swords, ClipboardList, 
-  ShieldCheck, Download, Building2, Zap, Loader2 
+import {
+  LayoutDashboard,
+  Swords,
+  ClipboardList,
+  ShieldCheck,
+  Download,
+  Building2,
+  Loader2,
+  CheckCircle2,
+  ArrowUpRight,
+  Layers,
 } from 'lucide-react';
 
-// ✅ Core module imports
+// Core module imports
 import MissionControl from './MissionControl';
 import FinancialWarRoom from './FinancialWarRoom';
 import AIConsultant from './AIConsultant';
 import SmartBOQ from './SmartBOQ';
 
-// ✅ PDF & Engine Imports
+// PDF & Engine imports
 import { PDFDownloadLink } from '@react-pdf/renderer';
 import { DPRReport } from '@/components/DPRReport';
 import { runWarSimulation } from '@/engine/warSimulatorEngine';
 
+const CORPORATE_URL = 'https://www.hospitalprojectconsultancy.com';
+
+const NAV_ITEMS = [
+  { id: 'mission_control', label: 'Dashboard', shortLabel: 'Overview', icon: LayoutDashboard },
+  { id: 'simulator', label: 'War Room', shortLabel: 'War Room', icon: Swords },
+  { id: 'boq', label: 'Smart BOQ', shortLabel: 'BOQ', icon: ClipboardList },
+  { id: 'compliance', label: 'NABH Audit', shortLabel: 'NABH', icon: ShieldCheck },
+];
+
+const formatCrores = (value) => {
+  const num = Number(value);
+  if (!num || Number.isNaN(num)) return '—';
+  const crores = num / 10000000;
+  return `₹${crores.toFixed(crores >= 10 ? 1 : 2)} Cr`;
+};
+
 export default function ProWorkspace({ project }) {
   const [activeTab, setActiveTab] = useState('simulator');
-  const [isClient, setIsClient] = useState(false); // Hydration guard for PDF
+  const [isClient, setIsClient] = useState(false);
 
-  // ✅ Next.js Hydration Fix: Only mount PDF tools in the browser
+  // Hydration guard: only mount @react-pdf/renderer in the browser
   useEffect(() => {
     setIsClient(true);
   }, []);
 
-  // --- NAV CONFIG ---
-  const navItems = [
-    { id: 'mission_control', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'simulator', label: 'War Room', icon: Swords },
-    { id: 'boq', label: 'Smart BOQ', icon: ClipboardList },
-    { id: 'compliance', label: 'NABH Audit', icon: ShieldCheck },
-  ];
+  const beds = Number(project?.inputs?.beds) || 60;
+  const speciality = project?.inputs?.speciality || 'Multispeciality';
+  const cityTier = project?.inputs?.cityTier || 'Tier 2';
+  const totalCapex = Number(project?.financial?.totalCapex) || beds * 5500000;
+  const builtUpArea =
+    Number(project?.feasibility?.totalBuiltUpArea) || beds * 650;
 
-// ✅ BACKGROUND MATH: Calculate the latest metrics specifically for the PDF document
+  // Background simulation math for the downloadable DPR PDF
   const pdfMath = useMemo(() => {
-    const beds = project?.inputs?.beds || 60;
-    const capex = project?.financial?.totalCapex || (beds * 5500000);
-    
-    // ✅ FIX: Map the local 'capex' variable to the engine's 'totalCapex' parameter
-    return runWarSimulation({ 
-      beds, 
-      totalCapex: capex, 
-      compliance: 'nabh_6' 
+    const simBeds = Number(project?.inputs?.beds) || 60;
+    const capex = Number(project?.financial?.totalCapex) || simBeds * 5500000;
+
+    return runWarSimulation({
+      beds: simBeds,
+      totalCapex: capex,
+      compliance: 'nabh_6',
     });
   }, [project]);
 
+  const nabhBenchmarks = useMemo(() => {
+    const icuBeds = Math.max(4, Math.round(beds * 0.2));
+    const modularOts = Math.max(1, Math.ceil(beds / 35));
+    return [
+      {
+        code: 'FMS-01',
+        title: 'Gross Built-Up Allocation',
+        target: `${builtUpArea.toLocaleString('en-IN')} sq.ft`,
+        note: 'Benchmarked at 650 sq.ft/bed baseline across clinical, support & circulation zones.',
+      },
+      {
+        code: 'COP-04',
+        title: 'Critical Care (ICU / HDU) Ratio',
+        target: `${icuBeds} Critical Beds`,
+        note: 'Recommended ~20% acute bed allocation with 120–150 sq.ft clear area per ICU bed.',
+      },
+      {
+        code: 'HIC-02',
+        title: 'Modular Operation Theater Suite',
+        target: `${modularOts} Modular OT${modularOts > 1 ? 's' : ''}`,
+        note: 'ISO Class 5/6 laminar airflow zoning, HEPA filtration & sterile/dirty corridor separation.',
+      },
+      {
+        code: 'MGPS-06',
+        title: 'Medical Gas Pipeline & Redundancy',
+        target: 'HTM 02-01 / NFPA 99',
+        note: 'Dual manifold O2, Vacuum, Medical Air, AGSS & zone valve isolation per clinical floor.',
+      },
+    ];
+  }, [beds, builtUpArea]);
+
   return (
-    // ✅ FRAME LOCK: The parent container is exactly the available height and cannot scroll
-    <div className="flex h-full w-full bg-[#051626]/40 border border-white/10 rounded-[40px] overflow-hidden shadow-2xl backdrop-blur-xl transition-all duration-700">
-      
-      {/* 1. FIXED SIDEBAR (Zero Scroll) */}
-      <aside className="w-20 lg:w-64 bg-[#051626] border-r border-white/5 flex flex-col shrink-0">
-        <div className="p-8 border-b border-white/5">
-          <div className="flex items-center gap-3 text-[#D4AF37]">
-            <Building2 size={24} />
-            <h2 className="font-black tracking-widest text-sm uppercase hidden lg:block">Innovate OS</h2>
+    <div className="flex flex-col md:flex-row w-full min-h-[760px] bg-white text-[#0A0F1C] overflow-hidden">
+      {/* 1. DESKTOP ENGINEERING SIDEBAR */}
+      <aside className="hidden md:flex md:w-20 lg:w-64 bg-[#0A0F1C] text-white border-r border-slate-800 flex-col shrink-0">
+        <div className="px-5 py-6 border-b border-slate-800 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-sm bg-slate-900 border border-[#C6A85A]/40 text-[#C6A85A] flex items-center justify-center shrink-0">
+            <Building2 className="w-5 h-5" />
+          </div>
+          <div className="hidden lg:block min-w-0">
+            <h2 className="font-bold tracking-[0.16em] text-xs uppercase text-white leading-none">
+              Innovate OS
+            </h2>
+            <p className="font-mono text-[9px] uppercase tracking-[0.2em] text-[#00A8A8] mt-1.5 leading-none">
+              Pro Workspace
+            </p>
           </div>
         </div>
 
-        <nav className="flex-1 py-6 flex flex-col gap-2 px-4">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`flex items-center gap-4 px-4 py-4 rounded-2xl transition-all duration-300 ${
-                activeTab === item.id 
-                  ? 'bg-[#D4AF37] text-black shadow-lg' 
-                  : 'text-white/30 hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <item.icon size={20} />
-              <span className="text-[10px] font-black uppercase tracking-widest hidden lg:block">
-                {item.label}
-              </span>
-            </button>
-          ))}
+        <nav
+          aria-label="Workspace Modules"
+          className="flex-1 py-5 flex flex-col gap-1.5 px-3"
+        >
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                title={item.label}
+                className={`flex items-center justify-center lg:justify-start gap-3 px-3.5 py-3 rounded-sm transition-colors border text-left ${
+                  isActive
+                    ? 'bg-[#00A8A8]/15 text-[#00A8A8] border-[#00A8A8]/40 font-bold'
+                    : 'text-slate-400 border-transparent hover:bg-slate-800/70 hover:text-white'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="font-mono text-[11px] uppercase tracking-wider hidden lg:block truncate">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
         </nav>
+
+        {/* SIDEBAR NODE METADATA */}
+        <div className="hidden lg:block p-4 border-t border-slate-800 bg-slate-900/50">
+          <div className="font-mono text-[9px] uppercase tracking-widest text-slate-500">
+            Active Project Spec
+          </div>
+          <div className="font-mono text-xs font-bold text-white mt-1">
+            {beds} Beds &bull; {cityTier}
+          </div>
+          <div className="font-mono text-[10px] text-[#C6A85A] mt-0.5">
+            Est. CapEx: {formatCrores(totalCapex)}
+          </div>
+          <a
+            href={`${CORPORATE_URL}/contact?intent=red-team-audit`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-sm border border-slate-700 text-[10px] font-mono uppercase tracking-wider text-slate-300 hover:border-[#C6A85A] hover:text-white transition-colors"
+          >
+            <span>Engineering Desk</span>
+            <ArrowUpRight className="w-3 h-3 text-[#C6A85A]" />
+          </a>
+        </div>
       </aside>
 
-      {/* 2. MAIN VIEWPORT (Command Center) */}
-      <div className="flex-1 flex flex-col min-w-0 bg-[#010810]/20 overflow-hidden">
-        
-        {/* FIXED HEADER (Locked to Top) */}
-        <header className="h-24 border-b border-white/5 flex items-center justify-between px-10 bg-[#051626]/60 backdrop-blur-md z-20 shrink-0">
-          <div>
-            <div className="flex items-center gap-3 mb-1">
-              <h1 className="text-2xl font-black text-white tracking-tight uppercase">
-                {project?.inputs?.beds || 0} Beds
+      {/* 2. MAIN WORKSPACE COLUMN */}
+      <div className="flex-1 flex flex-col min-w-0 bg-[#F4F6F9]">
+        {/* COMMAND HEADER */}
+        <header className="bg-[#0A0F1C] text-white border-b border-slate-800 px-5 sm:px-8 py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shrink-0">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                {beds} Beds
               </h1>
-              {/* Dual Badges for Premium Feel */}
-              <span className="px-3 py-1 bg-[#00E5FF]/10 text-[#00E5FF] text-[8px] font-black uppercase rounded-full border border-[#00E5FF]/20">
-                {project?.inputs?.speciality || 'Multispeciality'}
+              <span className="px-2.5 py-1 rounded-sm bg-[#00A8A8]/15 text-[#00A8A8] border border-[#00A8A8]/35 font-mono text-[10px] font-semibold uppercase tracking-wider">
+                {speciality}
               </span>
-              <span className="px-3 py-1 bg-[#D4AF37]/10 text-[#D4AF37] text-[8px] font-black uppercase rounded-full border border-[#D4AF37]/20">
-                NABH 6.0 STANDARD
+              <span className="px-2.5 py-1 rounded-sm bg-[#C6A85A]/15 text-[#C6A85A] border border-[#C6A85A]/35 font-mono text-[10px] font-semibold uppercase tracking-wider">
+                NABH 6.0 Standard
               </span>
             </div>
-            <p className="text-white/30 text-[9px] font-bold uppercase tracking-[0.2em]">
-              Live Analysis Node: {project?.id?.slice(0, 8) || 'DEV-NODE'}
+            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-400 mt-1.5">
+              Live Analysis Node: {project?.id?.slice(0, 8) || 'DEV-NODE'} &bull;{' '}
+              {builtUpArea.toLocaleString('en-IN')} sq.ft &bull;{' '}
+              {formatCrores(totalCapex)}
             </p>
           </div>
-          
-          {/* ✅ THE UPGRADED PDF BUTTON */}
-          {isClient ? (
-            <PDFDownloadLink
-              document={<DPRReport project={project} metrics={pdfMath.metrics} />}
-              fileName={`Innovate_DPR_${project?.inputs?.beds || 60}Beds.pdf`}
-              className="group bg-[#D4AF37] text-black px-8 py-3 rounded-2xl font-black text-[10px] uppercase tracking-widest flex items-center gap-3 hover:bg-white transition-all shadow-xl active:scale-95"
-            >
-              {({ loading }) => (
-                loading ? (
-                  <><Loader2 size={16} className="animate-spin" /> Compiling PDF...</>
-                ) : (
-                  <><Download size={16} /> Export Bankable DPR</>
-                )
-              )}
-            </PDFDownloadLink>
-          ) : (
-            <button className="bg-[#D4AF37]/50 text-black/50 px-8 py-3 rounded-2xl font-black text-[10px] uppercase flex items-center gap-3 cursor-not-allowed">
-              <Loader2 size={16} className="animate-spin" /> Initializing Engine
-            </button>
-          )}
+
+          {/* PDF EXPORT CTA */}
+          <div className="shrink-0">
+            {isClient ? (
+              <PDFDownloadLink
+                document={
+                  <DPRReport project={project} metrics={pdfMath?.metrics} />
+                }
+                fileName={`Innovate_DPR_${beds}Beds.pdf`}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-sm bg-[#C6A85A] text-[#0A0F1C] font-mono font-bold text-[11px] uppercase tracking-wider hover:bg-[#d8be73] transition-colors shadow-sm w-full sm:w-auto"
+              >
+                {({ loading }) =>
+                  loading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Compiling DPR PDF...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-4 h-4" />
+                      <span>Export Bankable DPR</span>
+                    </>
+                  )
+                }
+              </PDFDownloadLink>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-sm bg-slate-800 text-slate-400 font-mono font-bold text-[11px] uppercase tracking-wider cursor-not-allowed w-full sm:w-auto"
+              >
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Initializing PDF Engine</span>
+              </button>
+            )}
+          </div>
         </header>
 
-        {/* 3. DYNAMIC CONTENT SLOT (The ONLY scrollable region) */}
-        <div className="flex-1 overflow-y-auto p-10 custom-scrollbar scroll-smooth">
+        {/* MOBILE TAB BAR */}
+        <div className="md:hidden bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-sm font-mono text-[10px] uppercase tracking-wider shrink-0 transition-colors border ${
+                  isActive
+                    ? 'bg-[#0A0F1C] text-[#00A8A8] border-[#0A0F1C] font-bold'
+                    : 'bg-[#F4F6F9] text-slate-600 border-slate-200'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{item.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 3. DYNAMIC WORKSPACE VIEWPORT */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="max-w-[1400px] mx-auto">
-            
             {activeTab === 'mission_control' && (
-              <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+              <div className="bg-[#0F172A] text-white border border-slate-800 rounded-sm p-4 sm:p-6 shadow-sm">
                 <MissionControl project={project} />
               </div>
             )}
-            
+
             {activeTab === 'simulator' && (
-              <div className="grid grid-cols-1 xl:grid-cols-4 gap-8 items-start animate-in fade-in slide-in-from-bottom-4 duration-500">
-                <div className="xl:col-span-3">
-                  <FinancialWarRoom project={project} />
-                </div>
-                <div className="xl:col-span-1 sticky top-0">
-                  <AIConsultant project={project} />
+              <div className="bg-[#0F172A] text-white border border-slate-800 rounded-sm p-4 sm:p-6 shadow-sm">
+                <div className="grid grid-cols-1 xl:grid-cols-4 gap-6 items-start">
+                  <div className="xl:col-span-3 min-w-0">
+                    <FinancialWarRoom project={project} />
+                  </div>
+                  <div className="xl:col-span-1 xl:sticky xl:top-4 min-w-0">
+                    <AIConsultant project={project} />
+                  </div>
                 </div>
               </div>
             )}
 
             {activeTab === 'boq' && (
-              <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+              <div className="bg-[#0F172A] text-white border border-slate-800 rounded-sm p-4 sm:p-6 shadow-sm">
                 <SmartBOQ project={project} />
               </div>
             )}
 
             {activeTab === 'compliance' && (
-              <div className="h-[400px] flex flex-col items-center justify-center border-2 border-dashed border-white/5 rounded-[40px] opacity-20 animate-in zoom-in duration-500">
-                <ShieldCheck size={48} className="mb-4 text-[#D4AF37]" />
-                <p className="font-black uppercase tracking-widest text-[10px]">Compliance Audit Module Offline</p>
-                <p className="font-bold text-[8px] tracking-widest mt-2">Awaiting NABH 6.0 Matrix Update</p>
+              <div className="space-y-5">
+                <div className="bg-white border border-slate-200 rounded-sm p-6 shadow-sm">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
+                    <div className="flex items-start gap-3.5">
+                      <div className="w-10 h-10 rounded-sm bg-[#0A0F1C] text-[#C6A85A] flex items-center justify-center shrink-0">
+                        <ShieldCheck className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#008080]">
+                          NABH 6th Edition Baseline Matrix
+                        </span>
+                        <h3 className="text-lg font-bold text-[#0A0F1C] tracking-tight mt-0.5">
+                          Spatial &amp; Engineering Compliance Targets ({beds} Beds)
+                        </h3>
+                      </div>
+                    </div>
+
+                    <a
+                      href={`${CORPORATE_URL}/contact?intent=nabh-audit`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm bg-[#0A0F1C] text-white font-mono text-[11px] font-bold uppercase tracking-wider hover:bg-slate-800 transition-colors shrink-0"
+                    >
+                      <span>Book Architectural Audit</span>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[#00A8A8]" />
+                    </a>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5">
+                    {nabhBenchmarks.map((item) => (
+                      <div
+                        key={item.code}
+                        className="p-4 rounded-sm bg-[#F4F6F9] border border-slate-200 flex flex-col justify-between"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#008080]">
+                            {item.code}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#0A0F1C] bg-white px-2.5 py-0.5 rounded-sm border border-slate-200">
+                            <Layers className="w-3 h-3 text-[#C6A85A]" />
+                            {item.target}
+                          </span>
+                        </div>
+                        <h4 className="text-sm font-bold text-[#0A0F1C] mt-2.5">
+                          {item.title}
+                        </h4>
+                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                          {item.note}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="mt-5 pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#00A8A8]" />
+                      Auto-scaled to {beds}-bed {speciality} configuration
+                    </span>
+                    <span>Full CAD zoning audit available via Engineering Desk</span>
+                  </div>
+                </div>
               </div>
             )}
-
           </div>
         </div>
       </div>

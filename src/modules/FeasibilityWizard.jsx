@@ -1,367 +1,398 @@
 'use client';
 
-
-
 import React, { useState } from 'react';
-
 import { useRouter } from 'next/navigation';
-
 import { useHospitalStore } from '@/lib/store';
+import {
+  ArrowRight,
+  ArrowLeft,
+  Building2,
+  MapPin,
+  Activity,
+  ChevronRight,
+  CheckCircle2,
+  Loader2,
+  Calculator,
+} from 'lucide-react';
 
-import { ArrowRight, Building2, MapPin, Activity, Sparkles, ChevronRight, Loader2 } from 'lucide-react';
+const BED_PRESETS = [30, 50, 100, 200, 300];
 
+const CITY_TIERS = [
+  {
+    value: 'Tier 1 (Metro)',
+    desc: 'High land/construction cost index & tertiary tariff benchmarks',
+  },
+  {
+    value: 'Tier 2 (Emerging)',
+    desc: 'Balanced CapEx structure & high-growth regional catchment',
+  },
+  {
+    value: 'Tier 3 (Rural)',
+    desc: 'Optimized build cost & essential secondary-care utilization',
+  },
+];
 
+const SPECIALITIES = [
+  {
+    value: 'Multispeciality',
+    desc: 'General medicine, surgery, orthopedics, ICU & emergency core',
+  },
+  {
+    value: 'Mother & Child',
+    desc: 'Obstetrics, NICU/PICU, LDR suites & high-turnover pediatrics',
+  },
+  {
+    value: 'Cardiac Centre',
+    desc: 'Cath lab, CTVS modular OT, CCU & high-acuity diagnostics',
+  },
+  {
+    value: 'Oncology Care',
+    desc: 'Radiation bunker, chemotherapy daycare & surgical oncology',
+  },
+];
 
 export default function FeasibilityWizard({ onComplete }) {
-
   const router = useRouter();
-
   const { setTempProject, logEvent } = useHospitalStore();
 
-
-
   const [step, setStep] = useState(1);
-
-  const [isProcessing, setIsProcessing] = useState(false); // ✅ Added AI Loading State
-
-  
+  const [isProcessing, setIsProcessing] = useState(false);
 
   const [formData, setFormData] = useState({
-
     beds: 50,
-
     cityTier: 'Tier 2 (Emerging)',
-
-    speciality: 'Multispeciality'
-
+    speciality: 'Multispeciality',
   });
 
-
-
-  // --- CORE LOGIC ---
-
   const handleAnalyze = async () => {
-
     setIsProcessing(true);
 
-    
-
-    // 1. Save to Global Store
-
     setTempProject({
-
       beds: Number(formData.beds),
-
       cityTier: formData.cityTier,
-
       speciality: formData.speciality,
-
     });
 
-
-
-    // 2. Telemetry: Track that a user completed the funnel
-
-    logEvent('FEASIBILITY_ENGINE_TRIGGERED', formData);
-
-
-
-    // 3. Perceived Value Delay: Simulate AI crunching numbers for 1.2 seconds
-
-    await new Promise(resolve => setTimeout(resolve, 1200));
-
-
-
-    // 4. Route Execution
-
-    if (onComplete) {
-
-      onComplete();
-
-    } else {
-
-      router.push('/dashboard');
-
+    if (typeof logEvent === 'function') {
+      logEvent('FEASIBILITY_ENGINE_TRIGGERED', formData);
     }
 
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+
+    if (onComplete) {
+      onComplete();
+    } else {
+      router.push('/dashboard');
+    }
   };
-
-
 
   const nextStep = () => {
-
-    logEvent(`WIZARD_STEP_${step}_COMPLETED`);
-
-    setStep(prev => Math.min(prev + 1, 3));
-
+    if (typeof logEvent === 'function') {
+      logEvent(`WIZARD_STEP_${step}_COMPLETED`);
+    }
+    setStep((prev) => Math.min(prev + 1, 3));
   };
 
-
+  const estimatedSqFt = (Number(formData.beds) * 650).toLocaleString('en-IN');
 
   return (
-
-    <div className="max-w-xl mx-auto bg-[#051626]/80 backdrop-blur-xl border border-white/10 rounded-[40px] overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-500">
-
-      
-
-      {/* HUD Header */}
-
-      <div className="p-8 border-b border-white/5 bg-white/[0.02] flex justify-between items-center">
-
+    <div className="w-full max-w-xl mx-auto bg-white border border-slate-200 rounded-sm overflow-hidden shadow-md">
+      {/* TOP ENGINEERING HEADER */}
+      <div className="px-6 py-5 bg-[#0A0F1C] border-b border-slate-800 flex items-center justify-between gap-4">
         <div>
-
-          <h3 className="text-white font-black uppercase tracking-widest text-xs">Project Intake</h3>
-
-          <p className="text-white/30 text-[9px] font-bold uppercase tracking-[0.2em] mt-1">Feasibility Module v2.0</p>
-
+          <h3 className="text-white font-bold uppercase tracking-[0.16em] text-xs">
+            Project Intake
+          </h3>
+          <p className="font-mono text-[#00A8A8] text-[10px] uppercase tracking-[0.2em] mt-1">
+            Feasibility Module v2.0 &bull; Step {step} of 3
+          </p>
         </div>
 
-        <div className="flex gap-1">
-
-          {[1, 2, 3].map(i => (
-
-            <div key={i} className={`h-1 w-6 rounded-full transition-all ${step >= i ? 'bg-[#D4AF37]' : 'bg-white/10'}`} />
-
+        <div className="flex items-center gap-1.5">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className={`h-1.5 w-7 rounded-sm transition-all ${
+                step === i
+                  ? 'bg-[#00A8A8]'
+                  : step > i
+                    ? 'bg-[#C6A85A]'
+                    : 'bg-slate-700'
+              }`}
+            />
           ))}
-
         </div>
-
       </div>
 
+      {/* LIVE PARAMETER STRIP */}
+      <div className="px-6 py-2.5 bg-[#F4F6F9] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-slate-600">
+        <span>
+          Scale: <strong className="text-[#0A0F1C]">{formData.beds} Beds</strong>
+        </span>
+        <span className="text-slate-300">|</span>
+        <span>
+          Tier: <strong className="text-[#0A0F1C]">{formData.cityTier.split(' ')[0]} {formData.cityTier.split(' ')[1]}</strong>
+        </span>
+        <span className="text-slate-300">|</span>
+        <span className="truncate max-w-[140px]">
+          Scope: <strong className="text-[#008080]">{formData.speciality}</strong>
+        </span>
+      </div>
 
-
-      <div className="p-10 space-y-10">
-
-        
-
+      {/* WIZARD BODY */}
+      <div className="p-6 sm:p-8 space-y-7">
         {/* STEP 1: CAPACITY */}
-
         {step === 1 && (
-
-          <div className="space-y-6 animate-in slide-in-from-right-4 duration-300">
-
-            <div className="flex items-center gap-4 text-[#D4AF37]">
-
-              <Building2 size={24} />
-
-              <h4 className="text-xl font-black uppercase tracking-tight text-white">Hospital Scale</h4>
-
-            </div>
-
-            <p className="text-white/40 text-xs font-medium leading-relaxed">Define the total bed capacity. This drives the Civil, MEP, and Equipment capex models.</p>
-
-            <div className="relative pt-6">
-
-              <input 
-
-                type="range" min="10" max="500" step="10" 
-
-                value={formData.beds} 
-
-                onChange={(e) => setFormData({...formData, beds: Number(e.target.value)})}
-
-                className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-[#D4AF37]"
-
-              />
-
-              <div className="flex justify-between mt-4">
-
-                <span className="text-[10px] font-black text-white/20 uppercase tracking-widest">Small Clinic</span>
-
-                <span className="text-4xl font-black text-white font-mono">{formData.beds} <span className="text-sm text-[#D4AF37]">BEDS</span></span>
-
-                <span className="text-[10px] font-black text-white/20 uppercase tracking-widest">Tertiary Care</span>
-
+          <div className="space-y-6">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-sm bg-[#0A0F1C] text-[#C6A85A] flex items-center justify-center shrink-0">
+                <Building2 className="w-5 h-5" />
               </div>
-
+              <div>
+                <h4 className="text-lg font-bold tracking-tight text-[#0A0F1C]">
+                  Hospital Bed Scale
+                </h4>
+                <p className="text-slate-600 text-xs leading-relaxed mt-0.5">
+                  Define total bed capacity. This drives Civil, MEP, MGPS, and
+                  biomedical equipment CapEx projections.
+                </p>
+              </div>
             </div>
 
+            {/* LIVE NUMERIC DISPLAY */}
+            <div className="p-5 rounded-sm bg-[#F4F6F9] border border-slate-200 flex items-end justify-between gap-4">
+              <div>
+                <span className="block font-mono text-[10px] uppercase tracking-widest text-slate-500">
+                  Target Capacity
+                </span>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="text-4xl font-bold font-mono text-[#0A0F1C] tracking-tight">
+                    {formData.beds}
+                  </span>
+                  <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#008080]">
+                    Beds
+                  </span>
+                </div>
+              </div>
+              <div className="text-right">
+                <span className="block font-mono text-[10px] uppercase tracking-widest text-slate-500">
+                  Est. Built-Up Norm
+                </span>
+                <span className="block mt-1 font-mono text-sm font-bold text-[#0A0F1C]">
+                  ~{estimatedSqFt} sq.ft
+                </span>
+              </div>
+            </div>
+
+            {/* SLIDER */}
+            <div className="pt-1">
+              <input
+                type="range"
+                min="10"
+                max="500"
+                step="10"
+                value={formData.beds}
+                onChange={(e) =>
+                  setFormData({ ...formData, beds: Number(e.target.value) })
+                }
+                aria-label="Hospital bed capacity"
+                className="w-full h-2 bg-slate-200 rounded-sm appearance-none cursor-pointer accent-[#00A8A8]"
+              />
+              <div className="flex justify-between mt-2 font-mono text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                <span>10 Beds (Clinic)</span>
+                <span>250 Beds</span>
+                <span>500 Beds (Tertiary)</span>
+              </div>
+            </div>
+
+            {/* QUICK PRESET BUTTONS */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500 mr-1">
+                Quick Select:
+              </span>
+              {BED_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setFormData({ ...formData, beds: preset })}
+                  className={`px-3 py-1.5 rounded-sm font-mono text-[11px] font-semibold transition-colors border ${
+                    formData.beds === preset
+                      ? 'bg-[#0A0F1C] text-white border-[#0A0F1C]'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-[#00A8A8] hover:text-[#0A0F1C]'
+                  }`}
+                >
+                  {preset} Beds
+                </button>
+              ))}
+            </div>
           </div>
-
         )}
-
-
 
         {/* STEP 2: LOCATION */}
-
         {step === 2 && (
-
-          <div className="space-y-6 animate-in slide-in-from-right-4 duration-300">
-
-            <div className="flex items-center gap-4 text-[#00E5FF]">
-
-              <MapPin size={24} />
-
-              <h4 className="text-xl font-black uppercase tracking-tight text-white">Geography Tier</h4>
-
+          <div className="space-y-5">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-sm bg-[#0A0F1C] text-[#00A8A8] flex items-center justify-center shrink-0">
+                <MapPin className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="text-lg font-bold tracking-tight text-[#0A0F1C]">
+                  Geography &amp; City Tier
+                </h4>
+                <p className="text-slate-600 text-xs leading-relaxed mt-0.5">
+                  Calibrates construction rate per sq.ft, staffing costs, and
+                  ARPOB revenue assumptions.
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3">
-
-              {['Tier 1 (Metro)', 'Tier 2 (Emerging)', 'Tier 3 (Rural)'].map((tier) => (
-
-                <button 
-
-                  key={tier}
-
-                  onClick={() => setFormData({...formData, cityTier: tier})}
-
-                  className={`p-5 rounded-2xl border text-left transition-all flex justify-between items-center ${
-
-                    formData.cityTier === tier 
-
-                      ? 'bg-[#00E5FF]/10 border-[#00E5FF] text-[#00E5FF]' 
-
-                      : 'bg-white/5 border-white/5 text-white/40 hover:bg-white/10'
-
-                  }`}
-
-                >
-
-                  <span className="font-black uppercase text-[10px] tracking-widest">{tier}</span>
-
-                  {formData.cityTier === tier && <ChevronRight size={16} />}
-
-                </button>
-
-              ))}
-
+              {CITY_TIERS.map((tier) => {
+                const isSelected = formData.cityTier === tier.value;
+                return (
+                  <button
+                    key={tier.value}
+                    type="button"
+                    onClick={() =>
+                      setFormData({ ...formData, cityTier: tier.value })
+                    }
+                    className={`p-4 rounded-sm border text-left transition-all flex items-center justify-between gap-4 ${
+                      isSelected
+                        ? 'bg-[#00A8A8]/10 border-[#00A8A8] ring-1 ring-[#00A8A8]'
+                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-[#F4F6F9]'
+                    }`}
+                  >
+                    <div>
+                      <span
+                        className={`block font-mono font-bold uppercase text-xs tracking-wider ${
+                          isSelected ? 'text-[#0A0F1C]' : 'text-slate-700'
+                        }`}
+                      >
+                        {tier.value}
+                      </span>
+                      <span className="block text-xs text-slate-500 mt-0.5">
+                        {tier.desc}
+                      </span>
+                    </div>
+                    {isSelected ? (
+                      <CheckCircle2 className="w-5 h-5 text-[#00A8A8] shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
             </div>
-
           </div>
-
         )}
-
-
 
         {/* STEP 3: CLINICAL FOCUS */}
-
         {step === 3 && (
-
-          <div className="space-y-6 animate-in slide-in-from-right-4 duration-300">
-
-            <div className="flex items-center gap-4 text-[#10B981]">
-
-              <Activity size={24} />
-
-              <h4 className="text-xl font-black uppercase tracking-tight text-white">Clinical Model</h4>
-
+          <div className="space-y-5">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-sm bg-[#0A0F1C] text-[#00A8A8] flex items-center justify-center shrink-0">
+                <Activity className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="text-lg font-bold tracking-tight text-[#0A0F1C]">
+                  Clinical Care Model
+                </h4>
+                <p className="text-slate-600 text-xs leading-relaxed mt-0.5">
+                  Sets biomedical equipment intensity, ICU/OT mix, and clinical
+                  revenue profile.
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3">
-
-              {['Multispeciality', 'Mother & Child', 'Cardiac Centre', 'Oncology Care'].map((spec) => (
-
-                <button 
-
-                  key={spec}
-
-                  onClick={() => setFormData({...formData, speciality: spec})}
-
-                  className={`p-5 rounded-2xl border text-left transition-all flex justify-between items-center ${
-
-                    formData.speciality === spec 
-
-                      ? 'bg-[#10B981]/10 border-[#10B981] text-[#10B981]' 
-
-                      : 'bg-white/5 border-white/5 text-white/40 hover:bg-white/10'
-
-                  }`}
-
-                >
-
-                  <span className="font-black uppercase text-[10px] tracking-widest">{spec}</span>
-
-                  {formData.speciality === spec && <ChevronRight size={16} />}
-
-                </button>
-
-              ))}
-
+              {SPECIALITIES.map((spec) => {
+                const isSelected = formData.speciality === spec.value;
+                return (
+                  <button
+                    key={spec.value}
+                    type="button"
+                    onClick={() =>
+                      setFormData({ ...formData, speciality: spec.value })
+                    }
+                    className={`p-4 rounded-sm border text-left transition-all flex items-center justify-between gap-4 ${
+                      isSelected
+                        ? 'bg-[#00A8A8]/10 border-[#00A8A8] ring-1 ring-[#00A8A8]'
+                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-[#F4F6F9]'
+                    }`}
+                  >
+                    <div>
+                      <span
+                        className={`block font-mono font-bold uppercase text-xs tracking-wider ${
+                          isSelected ? 'text-[#0A0F1C]' : 'text-slate-700'
+                        }`}
+                      >
+                        {spec.value}
+                      </span>
+                      <span className="block text-xs text-slate-500 mt-0.5">
+                        {spec.desc}
+                      </span>
+                    </div>
+                    {isSelected ? (
+                      <CheckCircle2 className="w-5 h-5 text-[#00A8A8] shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
             </div>
-
           </div>
-
         )}
 
-
-
-        {/* Navigation Buttons */}
-
-        <div className="pt-6 border-t border-white/5 flex gap-4">
-
+        {/* NAVIGATION BUTTONS */}
+        <div className="pt-5 border-t border-slate-200 flex items-center gap-3">
           {step > 1 && !isProcessing && (
-
-            <button 
-
-              onClick={() => setStep(s => s - 1)}
-
-              className="flex-1 py-4 rounded-2xl border border-white/10 text-white/40 text-[10px] font-black uppercase tracking-widest hover:bg-white/5 transition-all"
-
+            <button
+              type="button"
+              onClick={() => setStep((s) => s - 1)}
+              className="px-5 py-3.5 rounded-sm border border-slate-300 bg-white text-slate-700 font-mono text-xs font-bold uppercase tracking-wider hover:border-[#0A0F1C] hover:text-[#0A0F1C] transition-colors inline-flex items-center justify-center gap-2"
             >
-
-              Back
-
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back</span>
             </button>
-
           )}
-
-          
 
           {step < 3 ? (
-
-            <button 
-
+            <button
+              type="button"
               onClick={nextStep}
-
-              className="flex-[2] py-4 bg-white text-black rounded-2xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-[#D4AF37] transition-all"
-
+              className="flex-1 py-3.5 px-5 bg-[#0A0F1C] text-white rounded-sm font-mono font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-slate-800 transition-colors"
             >
-
-              Next Strategy <ArrowRight size={16} />
-
+              <span>Next Strategy</span>
+              <ArrowRight className="w-4 h-4 text-[#00A8A8]" />
             </button>
-
           ) : (
-
-            <button 
-
+            <button
+              type="button"
               onClick={handleAnalyze}
-
               disabled={isProcessing}
-
-              className={`flex-[2] py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-3 transition-all ${
-
-                isProcessing 
-
-                  ? 'bg-[#D4AF37]/50 text-black/50 cursor-not-allowed' 
-
-                  : 'bg-[#D4AF37] text-black hover:bg-white shadow-[0_0_30px_rgba(212,175,55,0.3)] animate-pulse'
-
+              className={`flex-1 py-3.5 px-5 rounded-sm font-mono font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2.5 transition-colors ${
+                isProcessing
+                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                  : 'bg-[#00A8A8] text-[#0A0F1C] hover:bg-[#00c2c2] shadow-sm'
               }`}
-
             >
-
               {isProcessing ? (
-
-                <><Loader2 size={16} className="animate-spin" /> Calibrating Matrix...</>
-
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Calibrating Feasibility Matrix...</span>
+                </>
               ) : (
-
-                <>Run Feasibility AI <Sparkles size={16} /></>
-
+                <>
+                  <Calculator className="w-4 h-4" />
+                  <span>Calculate Feasibility</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
               )}
-
             </button>
-
           )}
-
         </div>
-
       </div>
-
     </div>
-
   );
-
 }
