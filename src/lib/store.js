@@ -102,7 +102,7 @@ export const useHospitalStore = create(
   persist(
     (set, get) => ({
       profile: { ...DEFAULT_PROFILE },
-      dprTier: 'preliminary', // 'preliminary' | 'detailed'
+      dprTier: 'free', // 'free' | 'silver' | 'gold' | 'platinum'
       staleFlags: {
         boq: false,
         compliance: false,
@@ -118,9 +118,10 @@ export const useHospitalStore = create(
       },
       project: buildProjectFromProfile(DEFAULT_PROFILE, 'dev-session', 'LEAD', null),
 
-      setDprTier: (tier) =>
-        set({ dprTier: tier === 'detailed' ? 'detailed' : 'preliminary' }),
-
+      setDprTier: (tier) => {
+  const allowed = ['free', 'silver', 'gold', 'platinum'];
+  set({ dprTier: allowed.includes(tier) ? tier : 'free' });
+},
       updateProfile: (patch) => {
         const current = get();
         const prevProfile = current.profile;
