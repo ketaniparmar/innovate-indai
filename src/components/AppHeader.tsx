@@ -12,8 +12,9 @@ import {
   LayoutDashboard,
   FileText,
 } from 'lucide-react';
+import { BRAND } from '@/lib/brand';
 
-const CORPORATE_URL = 'https://www.hospitalprojectconsultancy.com';
+const CORPORATE_URL = BRAND.corporateUrl;
 
 const NAV_LINKS = [
   { href: '/', label: 'Feasibility Intake', icon: Calculator },
@@ -23,41 +24,25 @@ const NAV_LINKS = [
 
 export function BrandLogo() {
   return (
-    <Link href="/" className="flex items-center gap-3 group shrink-0">
-      <div className="w-10 h-10 rounded-sm bg-[#0F172A] border border-[#C6A85A]/40 flex items-center justify-center shadow-inner group-hover:border-[#00A8A8] transition-colors">
-        <svg
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
-          <rect
-            x="2.5"
-            y="2.5"
-            width="19"
-            height="19"
-            rx="2"
-            stroke="#C6A85A"
-            strokeWidth="1.5"
-          />
-          <path
-            d="M12 6.5V17.5M6.5 12H17.5"
-            stroke="#00A8A8"
-            strokeWidth="2.4"
-            strokeLinecap="square"
-          />
-          <rect x="10.5" y="10.5" width="3" height="3" fill="#0A0F1C" />
-        </svg>
+    <Link
+      href="/"
+      className="flex items-center gap-3 group shrink-0 focus:outline-none"
+      aria-label={`${BRAND.name} — ${BRAND.productName}`}
+    >
+      <div className="bg-white px-2.5 py-1 rounded-sm border border-[#C6A85A]/60 shadow-sm group-hover:border-[#00A8A8] transition-colors flex items-center justify-center">
+        <img
+          src={BRAND.logoPath}
+          alt={BRAND.logoAlt}
+          className="h-9 w-auto object-contain block"
+        />
       </div>
 
-      <div className="flex flex-col">
-        <span className="text-sm font-bold tracking-[0.14em] uppercase text-white leading-none">
-          INNOVATE <span className="text-[#C6A85A]">INDIA</span>
+      <div className="hidden sm:flex flex-col leading-none">
+        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#C6A85A]">
+          {BRAND.productName}
         </span>
-        <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-[#00A8A8] mt-1.5 leading-none">
-          Hospital Project OS
+        <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#00A8A8] mt-1">
+          Turnkey Intelligence
         </span>
       </div>
     </Link>
@@ -138,6 +123,7 @@ export default function AppHeader({
           onClick={() => setMobileOpen(!mobileOpen)}
           className="md:hidden p-2 rounded-sm text-slate-300 hover:text-white hover:bg-slate-800"
           aria-label="Toggle navigation menu"
+          aria-expanded={mobileOpen}
         >
           {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </button>
@@ -145,6 +131,8 @@ export default function AppHeader({
 
       {mobileOpen && (
         <div className="md:hidden border-t border-slate-800 bg-[#0A0F1C] px-4 py-4 space-y-2">
+          {projectBadge && <div className="pb-2">{projectBadge}</div>}
+
           {NAV_LINKS.map((item) => {
             const isActive =
               item.href === '/'
@@ -167,6 +155,7 @@ export default function AppHeader({
               </Link>
             );
           })}
+
           <div className="pt-3 mt-3 border-t border-slate-800 flex flex-col gap-2">
             <a
               href={CORPORATE_URL}
