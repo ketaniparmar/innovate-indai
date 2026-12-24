@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import AppHeader from '@/components/AppHeader';
 import { useHospitalStore, computeDerivedSnapshot } from '@/lib/store';
 import { DPR_TIERS, TURNKEY_CONSULTANCY } from '@/lib/dprTiers';
@@ -14,12 +15,19 @@ import {
   ShieldCheck,
   Briefcase,
   Layers,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 
 const CORPORATE_URL = 'https://www.hospitalprojectconsultancy.com';
 
 const formatCrores = (val: number | string | null | undefined) =>
   `₹${(Number(val ?? 0) / 10000000).toFixed(2)} Cr`;
+
+const formatInrFromPaise = (paise: number | null | undefined) =>
+  paise == null
+    ? 'Custom Quote'
+    : `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
 const TIER_ACCENT: Record<string, string> = {
   free: 'border-t-slate-400',
@@ -28,12 +36,81 @@ const TIER_ACCENT: Record<string, string> = {
   platinum: 'border-t-[#0A0F1C]',
 };
 
+type BillingInterval = 'monthly' | 'quarterly' | 'annual';
+
+type QuoteResult = {
+  tierId: string;
+  name: string;
+  billingMode: string;
+  pricingMode?: string;
+  billingInterval: string;
+  beds: number;
+  mode: string;
+  amountPaise: number | null;
+  discountPaise?: number;
+  gstAmountPaise: number;
+  totalAmountPaise: number | null;
+};
+
 export default function AiDprGeneratorPage() {
+  const router = useRouter();
   const { profile, dprTier, setDprTier, staleFlags } = useHospitalStore();
   const snap = computeDerivedSnapshot(profile);
   const hasStale = Boolean(
     staleFlags?.boq || staleFlags?.compliance || staleFlags?.funding
   );
+
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>('monthly');
+  const [loadingTier, setLoadingTier] = useState<string | null>(null);
+  const [quote, setQuote] = useState<QuoteResult | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+
+  const fetchServerQuote = async (tierId: string, interval: BillingInterval) => {
+    setLoadingTier(tierId);
+    setQuoteError(null);
+    try {
+      const res = await fetch('/api/commercial/quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tierId,
+          beds: snap.beds,
+          billingInterval: tierId === 'platinum' ? interval : 'monthly',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setQuoteError(data?.error || 'Could not load server pricing.');
+        setQuote(null);
+      } else {
+        setQuote(data);
+      }
+    } catch {
+      setQuoteError('Network error while fetching quote. Please try again.');
+      setQuote(null);
+    } finally {
+      setLoadingTier(null);
+    }
+  };
+
+  const handleSelectTier = async (tierId: string) => {
+    setDprTier(tierId);
+    setQuoteError(null);
+
+    if (tierId === 'free') {
+      router.push('/dashboard');
+      return;
+    }
+
+    await fetchServerQuote(tierId, billingInterval);
+  };
+
+  const handleIntervalChange = async (interval: BillingInterval) => {
+    setBillingInterval(interval);
+    if (dprTier === 'platinum') {
+      await fetchServerQuote('platinum', interval);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] text-[#0A0F1C] flex flex-col">
@@ -106,6 +183,7 @@ export default function AiDprGeneratorPage() {
         <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
           {DPR_TIERS.map((tier) => {
             const isSelected = dprTier === tier.id;
+            const isLoading = loadingTier === tier.id;
             const accent = TIER_ACCENT[tier.id] || 'border-t-slate-400';
 
             return (
@@ -121,7 +199,7 @@ export default function AiDprGeneratorPage() {
                       {tier.badge}
                     </span>
                     <span
-                      className={`px-2 py-0.5 rounded-sm font-mono text-[10px] font-bold ${
+                      className={`px-2 py-0.5 rounded-sm font-mono text-[10px] font-bold whitespace-nowrap ${
                         tier.chargeable
                           ? 'bg-[#0A0F1C] text-[#C6A85A]'
                           : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
@@ -131,12 +209,28 @@ export default function AiDprGeneratorPage() {
                     </span>
                   </div>
 
-                  <h2 className="text-xl font-bold text-[#0A0F1C] mt-2.5">
-                    {tier.name}
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    {tier.tagline}
-                  </p>
+                  <h2 className="text-xl font-bold text-[#0A0F1C] mt-2.5">{tier.name}</h2>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">{tier.tagline}</p>
+
+                  {/* PLATINUM BILLING INTERVAL SWITCHER */}
+                  {tier.id === 'platinum' && (
+                    <div className="mt-3 flex items-center gap-1 bg-[#F4F6F9] p-1 rounded-sm border border-slate-200">
+                      {(['monthly', 'quarterly', 'annual'] as BillingInterval[]).map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => handleIntervalChange(opt)}
+                          className={`flex-1 py-1 px-1.5 rounded-sm font-mono text-[9px] uppercase font-bold transition-colors ${
+                            billingInterval === opt
+                              ? 'bg-[#0A0F1C] text-[#00A8A8]'
+                              : 'text-slate-600 hover:text-[#0A0F1C]'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   {/* DELIVERABLES */}
                   <div className="mt-4 pt-3 border-t border-slate-100">
@@ -186,8 +280,9 @@ export default function AiDprGeneratorPage() {
                 <div className="mt-5 pt-4 border-t border-slate-200">
                   <button
                     type="button"
-                    onClick={() => setDprTier(tier.id)}
-                    className={`w-full py-2.5 px-4 rounded-sm font-mono text-[11px] font-bold uppercase tracking-wider transition-colors inline-flex items-center justify-center gap-2 ${
+                    disabled={isLoading}
+                    onClick={() => handleSelectTier(tier.id)}
+                    className={`w-full py-2.5 px-4 rounded-sm font-mono text-[11px] font-bold uppercase tracking-wider transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-60 ${
                       isSelected
                         ? 'bg-[#00A8A8] text-[#0A0F1C]'
                         : tier.id === 'gold'
@@ -195,14 +290,86 @@ export default function AiDprGeneratorPage() {
                           : 'bg-[#0A0F1C] text-white hover:bg-slate-800'
                     }`}
                   >
-                    <span>{isSelected ? `Selected: ${tier.name}` : tier.cta}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    {isLoading ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Loading Quote...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{isSelected ? `Proceed: ${tier.name}` : tier.cta}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
             );
           })}
         </section>
+
+        {/* ACTIVE SELECTION / SERVER QUOTE ACTION BAR */}
+        {(quote || quoteError) && (
+          <section className="bg-white border-2 border-[#00A8A8] rounded-sm p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+            {quoteError ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="text-xs text-rose-700 font-medium flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{quoteError}</span>
+                </div>
+                {dprTier !== 'free' && (
+                  <button
+                    type="button"
+                    onClick={() => fetchServerQuote(dprTier, billingInterval)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm border border-rose-300 bg-rose-50 text-rose-800 font-mono text-[10px] uppercase font-bold"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Retry
+                  </button>
+                )}
+              </div>
+            ) : quote ? (
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-widest text-[#008080] font-bold">
+                  Server-Verified Estimate &bull; {quote.beds} Beds
+                </div>
+                <h3 className="text-lg font-bold text-[#0A0F1C] mt-0.5">
+                  {quote.name} &mdash; {formatInrFromPaise(quote.totalAmountPaise)}
+                  {quote.amountPaise != null && (
+                    <span className="text-xs font-normal text-slate-500 ml-2">
+                      (Base: {formatInrFromPaise(quote.amountPaise)} + GST:{' '}
+                      {formatInrFromPaise(quote.gstAmountPaise)})
+                    </span>
+                  )}
+                </h3>
+                <p className="text-xs text-slate-600 mt-1">
+                  {quote.billingMode === 'recurring'
+                    ? `Recurring ${quote.billingInterval} subscription.`
+                    : 'One-time project deliverable.'}{' '}
+                  Continue to your workspace or request a formal commercial quotation.
+                </p>
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap gap-2.5 shrink-0">
+              <Link
+                href="/dashboard"
+                className="px-4 py-2.5 rounded-sm bg-[#0A0F1C] text-white font-mono text-[11px] font-bold uppercase tracking-wider hover:bg-slate-800"
+              >
+                Open Workspace
+              </Link>
+              <a
+                href={`${CORPORATE_URL}/contact?intent=${dprTier}-dpr&beds=${snap.beds}&interval=${billingInterval}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-[#C6A85A] text-[#0A0F1C] font-mono text-[11px] font-bold uppercase tracking-wider hover:bg-[#d8be73]"
+              >
+                <span>Proceed / Request Quote</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </section>
+        )}
 
         {/* SEPARATE 5TH OFFER: TURNKEY CONSULTANCY */}
         <section className="bg-[#0A0F1C] text-white border border-slate-800 rounded-sm p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
@@ -214,9 +381,7 @@ export default function AiDprGeneratorPage() {
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
               {TURNKEY_CONSULTANCY.name}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-300">
-              {TURNKEY_CONSULTANCY.tagline}
-            </p>
+            <p className="text-xs sm:text-sm text-slate-300">{TURNKEY_CONSULTANCY.tagline}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs text-slate-200">
               {TURNKEY_CONSULTANCY.includes.map((item) => (
                 <div key={item} className="flex items-center gap-2">
