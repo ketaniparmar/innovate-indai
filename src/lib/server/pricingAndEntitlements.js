@@ -4,18 +4,25 @@ export function resolveBedBandMultiplier(beds, config = {}) {
   if (!Number.isSafeInteger(beds) || beds < 1) {
     throw new Error('Valid hospital bed capacity is required.');
   }
-  const bands = Array.isArray(config.bed_bands) ? config.bed_bands : [];
+
+  const bands = Array.isArray(config?.bed_bands) ? config.bed_bands : [];
+
   for (const band of bands) {
-    const min = Number(band.min_beds);
-    const max = band.max_beds === null || band.max_beds === undefined ? Infinity : Number(band.max_beds);
+    const min = Number(band?.min_beds);
+    const max =
+      band?.max_beds === null || band?.max_beds === undefined
+        ? Infinity
+        : Number(band.max_beds);
+
     if (Number.isFinite(min) && beds >= min && beds <= max) {
-      const mult = Number(band.multiplier);
+      const mult = Number(band?.multiplier);
       if (!Number.isFinite(mult) || mult <= 0) {
         throw new Error('Invalid bed-band multiplier configuration.');
       }
       return mult;
     }
   }
+
   throw new Error(`No configured bed band matches ${beds} beds.`);
 }
 
@@ -24,11 +31,12 @@ export function calculateServerPricePaise({
   beds,
   billingInterval = 'monthly',
   coupon = null,
-  taxRule = null, // { code, rateBps, verifiedAt, exempt }
+  taxRule = null,
 }) {
   if (!plan || !plan.active) {
     throw new Error('Selected pricing plan is inactive or unavailable.');
   }
+
   if (!taxRule || typeof taxRule.rateBps !== 'number' || taxRule.rateBps < 0) {
     throw new Error('Server-controlled tax classification is required.');
   }
@@ -58,12 +66,16 @@ export function calculateServerPricePaise({
   }
 
   let amountPaise;
+
   if (plan.billing_mode === 'recurring') {
     const intervalPrices = plan.plan_prices_paise || {};
     if (!['monthly', 'quarterly', 'annual'].includes(billingInterval)) {
       throw new Error('Unsupported billing interval.');
     }
-    if (intervalPrices[billingInterval] === undefined || intervalPrices[billingInterval] === null) {
+    if (
+      intervalPrices[billingInterval] === undefined ||
+      intervalPrices[billingInterval] === null
+    ) {
       throw new Error(`No configured price for ${billingInterval} billing interval.`);
     }
     amountPaise = Number(intervalPrices[billingInterval]);
@@ -108,13 +120,9 @@ export function calculateServerPricePaise({
   };
 }
 
-/**
- * Evaluates all active grants matching the caller's user/org/project context.
- * Project-scoped grants only apply when grant.project_id === context.projectId.
- */
 export function authorizeFeatureMultiGrant({
   grants = [],
-  context = {}, // { userId, orgId, projectId, isOrgMember, isAdmin }
+  context = {},
   requiredFeatureKey,
   now = new Date(),
 }) {
@@ -122,8 +130,8 @@ export function authorizeFeatureMultiGrant({
     return { allowed: false, reason: 'invalid_feature_key', matchedGrants: [] };
   }
 
-  const serverKeys = getTierFeatureKeys('free');
-  if (serverKeys.has(requiredFeatureKey)) {
+  const freeKeys = getTierFeatureKeys('free');
+  if (freeKeys.has(requiredFeatureKey)) {
     return { allowed: true, reason: 'free_tier', matchedGrants: [] };
   }
 
@@ -138,12 +146,20 @@ export function authorizeFeatureMultiGrant({
       scope === 'personal'
         ? Boolean(context.userId && g.user_id === context.userId)
         : scope === 'organization'
-          ? Boolean(context.orgId && g.org_id === context.orgId && (context.isOrgMember || context.isAdmin))
+          ? Boolean(
+              context.orgId &&
+                g.org_id === context.orgId &&
+                (context.isOrgMember || context.isAdmin)
+            )
           : scope === 'project'
             ? Boolean(
                 context.projectId &&
                   g.project_id === context.projectId &&
-                  (g.user_id === context.userId || (g.org_id && g.org_id === context.orgId && context.isOrgMember) || context.isAdmin)
+                  (g.user_id === context.userId ||
+                    (g.org_id &&
+                      g.org_id === context.orgId &&
+                      context.isOrgMember) ||
+                    context.isAdmin)
               )
             : false;
 
