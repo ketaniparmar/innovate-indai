@@ -19,6 +19,7 @@ import {
   Layers,
   Loader2,
   RefreshCw,
+  Tag,
 } from 'lucide-react';
 
 const CORPORATE_URL = 'https://www.hospitalprojectconsultancy.com';
@@ -52,6 +53,10 @@ type QuoteResult = {
   discountPaise?: number;
   gstAmountPaise: number;
   totalAmountPaise: number | null;
+  appliedPromoCode?: string | null;
+  discountPct?: number;
+  promoStatus?: 'applied' | 'invalid' | null;
+  promoMessage?: string | null;
 };
 
 export default function AiDprGeneratorPage() {
@@ -63,6 +68,7 @@ export default function AiDprGeneratorPage() {
   );
 
   const [billingInterval, setBillingInterval] = useState<BillingInterval>('monthly');
+  const [promoInput, setPromoInput] = useState('');
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
   const [quote, setQuote] = useState<QuoteResult | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -70,7 +76,12 @@ export default function AiDprGeneratorPage() {
   const [leadInfo, setLeadInfo] = useState<FreeDprLeadData | null>(null);
   const [showFreeBrief, setShowFreeBrief] = useState(false);
 
-  const fetchServerQuote = async (tierId: string, interval: BillingInterval) => {
+  const fetchServerQuote = async (
+    tierId: string,
+    interval: BillingInterval,
+    codeOverride?: string
+  ) => {
+    const codeToUse = (codeOverride !== undefined ? codeOverride : promoInput).trim().toUpperCase();
     setLoadingTier(tierId);
     setQuoteError(null);
     try {
@@ -81,6 +92,7 @@ export default function AiDprGeneratorPage() {
           tierId,
           beds: snap.beds,
           billingInterval: tierId === 'platinum' ? interval : 'monthly',
+          promoCode: codeToUse || undefined,
         }),
       });
       const data = await res.json();
@@ -98,9 +110,13 @@ export default function AiDprGeneratorPage() {
     }
   };
 
-  const handleSelectTier = async (tierId: string) => {
+  const handleSelectTier = async (tierId: string, promoOverride?: string) => {
     setDprTier(tierId);
     setQuoteError(null);
+
+    if (promoOverride !== undefined) {
+      setPromoInput(promoOverride);
+    }
 
     if (tierId === 'free') {
       setQuote(null);
@@ -112,7 +128,7 @@ export default function AiDprGeneratorPage() {
       return;
     }
 
-    await fetchServerQuote(tierId, billingInterval);
+    await fetchServerQuote(tierId, billingInterval, promoOverride);
   };
 
   const handleIntervalChange = async (interval: BillingInterval) => {
@@ -319,66 +335,120 @@ export default function AiDprGeneratorPage() {
           })}
         </section>
 
-        {/* ACTIVE SELECTION / SERVER QUOTE ACTION BAR */}
+        {/* ACTIVE SELECTION / SERVER QUOTE & PROMO BAR */}
         {(quote || quoteError) && (
-          <section className="bg-white border-2 border-[#00A8A8] rounded-sm p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
-            {quoteError ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="text-xs text-rose-700 font-medium flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>{quoteError}</span>
+          <section className="bg-white border-2 border-[#00A8A8] rounded-sm p-5 sm:p-6 space-y-4 shadow-sm">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              {quoteError ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="text-xs text-rose-700 font-medium flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{quoteError}</span>
+                  </div>
+                  {dprTier !== 'free' && (
+                    <button
+                      type="button"
+                      onClick={() => fetchServerQuote(dprTier, billingInterval)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm border border-rose-300 bg-rose-50 text-rose-800 font-mono text-[10px] uppercase font-bold"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Retry
+                    </button>
+                  )}
                 </div>
-                {dprTier !== 'free' && (
+              ) : quote ? (
+                <div>
+                  <div className="font-mono text-[10px] uppercase tracking-widest text-[#008080] font-bold">
+                    Server-Verified Estimate &bull; {quote.beds} Beds
+                  </div>
+                  <h3 className="text-lg font-bold text-[#0A0F1C] mt-0.5">
+                    {quote.name} &mdash; {formatInrFromPaise(quote.totalAmountPaise)}
+                    {quote.amountPaise != null && (
+                      <span className="text-xs font-normal text-slate-500 ml-2">
+                        (Base: {formatInrFromPaise(quote.amountPaise)}
+                        {quote.discountPaise && quote.discountPaise > 0
+                          ? ` - Promo ${quote.appliedPromoCode}: ${formatInrFromPaise(quote.discountPaise)}`
+                          : ''}{' '}
+                        + GST: {formatInrFromPaise(quote.gstAmountPaise)})
+                      </span>
+                    )}
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {quote.billingMode === 'recurring'
+                      ? `Recurring ${quote.billingInterval} subscription.`
+                      : 'One-time project deliverable.'}{' '}
+                    Continue to your workspace or request a formal commercial quotation.
+                  </p>
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap gap-2.5 shrink-0">
+                <Link
+                  href="/dashboard"
+                  className="px-4 py-2.5 rounded-sm bg-[#0A0F1C] text-white font-mono text-[11px] font-bold uppercase tracking-wider hover:bg-slate-800"
+                >
+                  Open Workspace
+                </Link>
+                <a
+                  href={`${CORPORATE_URL}/contact?intent=${dprTier}-dpr&beds=${snap.beds}&interval=${billingInterval}${quote?.appliedPromoCode ? `&promo=${quote.appliedPromoCode}` : ''}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-[#C6A85A] text-[#0A0F1C] font-mono text-[11px] font-bold uppercase tracking-wider hover:bg-[#d8be73]"
+                >
+                  <span>Proceed / Request Quote</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+
+            {/* PROMO CODE INPUT BAR */}
+            {dprTier !== 'free' && (
+              <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase font-bold text-slate-600">
+                    <Tag className="w-3.5 h-3.5 text-[#008080]" />
+                    <span>Promo Code:</span>
+                  </div>
+                  <input
+                    type="text"
+                    value={promoInput}
+                    onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                    placeholder="Enter code (e.g. INNOVATE10)"
+                    className="px-3 py-1.5 text-xs font-mono uppercase border border-slate-300 rounded-sm focus:outline-none focus:border-[#00A8A8] w-52"
+                  />
                   <button
                     type="button"
-                    onClick={() => fetchServerQuote(dprTier, billingInterval)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm border border-rose-300 bg-rose-50 text-rose-800 font-mono text-[10px] uppercase font-bold"
+                    onClick={() => fetchServerQuote(dprTier, billingInterval, promoInput)}
+                    disabled={loadingTier === dprTier}
+                    className="px-3.5 py-1.5 rounded-sm bg-[#0A0F1C] text-white font-mono text-[10px] font-bold uppercase hover:bg-slate-800 disabled:opacity-60"
                   >
-                    <RefreshCw className="w-3 h-3" />
-                    Retry
+                    Apply Code
                   </button>
+                  {quote?.appliedPromoCode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPromoInput('');
+                        fetchServerQuote(dprTier, billingInterval, '');
+                      }}
+                      className="text-[10px] font-mono uppercase text-slate-500 underline hover:text-slate-800"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+
+                {quote?.promoMessage && (
+                  <span
+                    className={`text-xs font-medium ${
+                      quote.promoStatus === 'applied' ? 'text-emerald-700' : 'text-rose-700'
+                    }`}
+                  >
+                    {quote.promoMessage}
+                  </span>
                 )}
               </div>
-            ) : quote ? (
-              <div>
-                <div className="font-mono text-[10px] uppercase tracking-widest text-[#008080] font-bold">
-                  Server-Verified Estimate &bull; {quote.beds} Beds
-                </div>
-                <h3 className="text-lg font-bold text-[#0A0F1C] mt-0.5">
-                  {quote.name} &mdash; {formatInrFromPaise(quote.totalAmountPaise)}
-                  {quote.amountPaise != null && (
-                    <span className="text-xs font-normal text-slate-500 ml-2">
-                      (Base: {formatInrFromPaise(quote.amountPaise)} + GST:{' '}
-                      {formatInrFromPaise(quote.gstAmountPaise)})
-                    </span>
-                  )}
-                </h3>
-                <p className="text-xs text-slate-600 mt-1">
-                  {quote.billingMode === 'recurring'
-                    ? `Recurring ${quote.billingInterval} subscription.`
-                    : 'One-time project deliverable.'}{' '}
-                  Continue to your workspace or request a formal commercial quotation.
-                </p>
-              </div>
-            ) : null}
-
-            <div className="flex flex-wrap gap-2.5 shrink-0">
-              <Link
-                href="/dashboard"
-                className="px-4 py-2.5 rounded-sm bg-[#0A0F1C] text-white font-mono text-[11px] font-bold uppercase tracking-wider hover:bg-slate-800"
-              >
-                Open Workspace
-              </Link>
-              <a
-                href={`${CORPORATE_URL}/contact?intent=${dprTier}-dpr&beds=${snap.beds}&interval=${billingInterval}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-sm bg-[#C6A85A] text-[#0A0F1C] font-mono text-[11px] font-bold uppercase tracking-wider hover:bg-[#d8be73]"
-              >
-                <span>Proceed / Request Quote</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </a>
-            </div>
+            )}
           </section>
         )}
 
@@ -448,7 +518,7 @@ export default function AiDprGeneratorPage() {
         profile={profile}
         snap={snap}
         leadInfo={leadInfo}
-        onUpgrade={(tierId) => handleSelectTier(tierId)}
+        onUpgrade={(tierId, promoCode) => handleSelectTier(tierId, promoCode)}
       />
     </div>
   );

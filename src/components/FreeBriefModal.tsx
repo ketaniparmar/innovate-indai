@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   X,
@@ -9,10 +9,15 @@ import {
   CheckCircle2,
   ArrowRight,
   Building2,
-  Calendar,
   AlertTriangle,
+  Tag,
+  Copy,
+  Check,
 } from 'lucide-react';
+import BrandedDocumentHeader from '@/components/BrandedDocumentHeader';
 import type { FreeDprLeadData } from '@/components/FreeDprLeadModal';
+
+export const NEXT_UPGRADE_PROMO_CODE = 'INNOVATE10';
 
 type Profile = {
   projectName?: string;
@@ -37,7 +42,7 @@ interface FreeBriefModalProps {
   profile: Profile;
   snap: Snapshot;
   leadInfo?: FreeDprLeadData | null;
-  onUpgrade: (tierId: 'silver' | 'gold' | 'platinum') => void;
+  onUpgrade: (tierId: 'silver' | 'gold' | 'platinum', promoCode?: string) => void;
 }
 
 const formatCrores = (val: number | string | null | undefined) =>
@@ -53,6 +58,8 @@ export default function FreeBriefModal({
   leadInfo,
   onUpgrade,
 }: FreeBriefModalProps) {
+  const [copiedPromo, setCopiedPromo] = useState(false);
+
   if (!open) return null;
 
   const beds = Math.max(10, Number(snap.beds) || 50);
@@ -81,12 +88,18 @@ export default function FreeBriefModal({
   const waterKld = Math.max(15, Math.round(beds * 0.67));
   const stpKld = Math.max(15, Math.round(waterKld * 0.85));
 
-  const generatedOn = new Date().toLocaleDateString('en-IN', {
+  const now = new Date();
+  const generatedOn = now.toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   });
-  const reportRef = `II-FB-${beds}B-${new Date().getFullYear()}`;
+  const promoValidUntil = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000).toLocaleDateString(
+    'en-IN',
+    { day: '2-digit', month: 'short', year: 'numeric' }
+  );
+
+  const reportRef = `II-FB-${beds}B-${now.getFullYear()}`;
   const hospitalTitle =
     leadInfo?.hospitalName || profile.projectName || 'Proposed Hospital Project';
   const cityTier = leadInfo?.cityTier || profile.cityTier || 'Tier 2 (Emerging)';
@@ -223,6 +236,16 @@ export default function FreeBriefModal({
           occupancy: 'Year 1: 45–55% ramp-up • Year 3 Stabilized: 72–80%',
         };
 
+  const handleCopyPromo = async () => {
+    try {
+      await navigator.clipboard.writeText(NEXT_UPGRADE_PROMO_CODE);
+      setCopiedPromo(true);
+      setTimeout(() => setCopiedPromo(false), 2000);
+    } catch {
+      // Clipboard blocked in non-HTTPS contexts
+    }
+  };
+
   const handlePrint = () => {
     const content = document.getElementById('innovate-free-brief-printable');
     if (!content) {
@@ -246,9 +269,7 @@ export default function FreeBriefModal({
       return;
     }
 
-    const styleTags = Array.from(
-      document.querySelectorAll('style, link[rel="stylesheet"]')
-    )
+    const styleTags = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
       .map((el) => el.outerHTML)
       .join('\n');
 
@@ -259,8 +280,8 @@ export default function FreeBriefModal({
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>${safeTitle} - INNOVATE INDIA Free Brief</title>
-    ${styleTags}
+    <base href="${window.location.origin}/" />
+    <title>${safeTitle} - INNOVATE INDIA Free Brief</title>${styleTags}
     <style>
       @page { size: A4 portrait; margin: 10mm; }
       html, body {
@@ -284,7 +305,10 @@ export default function FreeBriefModal({
 </html>`);
     doc.close();
 
-    setTimeout(() => {
+    let printed = false;
+    const triggerPrint = () => {
+      if (printed) return;
+      printed = true;
       iframe.contentWindow?.focus();
       iframe.contentWindow?.print();
       setTimeout(() => {
@@ -292,7 +316,26 @@ export default function FreeBriefModal({
           document.body.removeChild(iframe);
         }
       }, 1500);
-    }, 350);
+    };
+
+    const imgs = Array.from(doc.images || []);
+    if (imgs.length === 0 || imgs.every((img) => img.complete)) {
+      setTimeout(triggerPrint, 300);
+    } else {
+      let loaded = 0;
+      const done = () => {
+        loaded += 1;
+        if (loaded >= imgs.length) setTimeout(triggerPrint, 250);
+      };
+      imgs.forEach((img) => {
+        if (img.complete) done();
+        else {
+          img.onload = done;
+          img.onerror = done;
+        }
+      });
+      setTimeout(triggerPrint, 1800);
+    }
   };
 
   return (
@@ -302,7 +345,7 @@ export default function FreeBriefModal({
         <div className="no-print sticky top-0 z-10 bg-[#0A0F1C] text-white px-5 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800">
           <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[#00A8A8]">
             <Building2 className="w-4 h-4" />
-            <span>Free Preliminary Feasibility Brief &bull; 3-Page Print-Ready A4 PDF</span>
+            <span>Free Preliminary Feasibility Brief &bull; Branded 3-Page A4 PDF</span>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -328,27 +371,14 @@ export default function FreeBriefModal({
         <div id="innovate-free-brief-printable" className="p-6 sm:p-8 space-y-6 text-[#0A0F1C]">
           {/* ==================== PAGE 1 ==================== */}
           <div className="space-y-5">
-            {/* BRANDED HEADER */}
-            <div className="bg-[#0A0F1C] text-white p-5 rounded-sm flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-[#00A8A8]">
-                  INNOVATE INDIA &bull; SMART HEALTHCARE SOLUTIONS
-                </div>
-                <h2 className="text-2xl font-bold mt-1 tracking-tight">{hospitalTitle}</h2>
-                <p className="text-xs text-slate-300 mt-1">
-                  Preliminary Feasibility Brief &bull; {speciality} &bull; {cityTier} &bull;{' '}
-                  <span className="capitalize">{projectMode}</span>
-                </p>
-              </div>
-              <div className="text-left sm:text-right font-mono text-[10px] text-slate-300 space-y-0.5">
-                <div className="inline-flex items-center gap-1 text-[#C6A85A] font-bold">
-                  <Calendar className="w-3 h-3" />
-                  <span>Generated: {generatedOn}</span>
-                </div>
-                <div>Report ID: {reportRef}</div>
-                <div>Tier: FREE BRIEF (v1.1-prelim)</div>
-              </div>
-            </div>
+            {/* OFFICIAL LOGO HEADER */}
+            <BrandedDocumentHeader
+              title={hospitalTitle}
+              subtitle={`Preliminary Feasibility Brief • ${speciality} • ${cityTier} •${projectMode}`}
+              docRef={reportRef}
+              tierLabel="Tier: FREE BRIEF (v1.2-prelim)"
+              generatedOn={generatedOn}
+            />
 
             {/* PERSONALIZED PREPARED-FOR STRIP */}
             {leadInfo && (
@@ -747,6 +777,47 @@ export default function FreeBriefModal({
               </table>
             </div>
 
+            {/* PROMO CODE VOUCHER (10% OFF SILVER / GOLD / PLATINUM — ALSO PRINTS IN PDF) */}
+            <div className="bg-[#0A0F1C] text-white border-l-4 border-[#C6A85A] rounded-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 avoid-break">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-widest text-[#C6A85A]">
+                  <Tag className="w-3.5 h-3.5" />
+                  <span>Exclusive Promoter Upgrade Privilege &bull; 10% OFF</span>
+                </div>
+                <p className="text-xs text-slate-200 leading-relaxed">
+                  Apply promo code{' '}
+                  <strong className="font-mono text-[#00A8A8] tracking-wider">
+                    {NEXT_UPGRADE_PROMO_CODE}
+                  </strong>{' '}
+                  on your next upgrade to <strong>Silver DPR</strong>,{' '}
+                  <strong>Gold Bank-Ready DPR</strong>, or <strong>Platinum OS</strong> for an
+                  instant <strong>10% discount</strong>. Valid through {promoValidUntil}.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="px-3.5 py-2 rounded-sm border border-dashed border-[#C6A85A] bg-slate-900 font-mono text-sm font-bold tracking-widest text-[#C6A85A]">
+                  {NEXT_UPGRADE_PROMO_CODE}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyPromo}
+                  className="no-print inline-flex items-center gap-1 px-3 py-2 rounded-sm bg-[#00A8A8] text-[#0A0F1C] font-mono text-[10px] font-bold uppercase hover:bg-[#00c2c2]"
+                >
+                  {copiedPromo ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      Copy
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
             {/* METHODOLOGY & LEGAL DISCLAIMER */}
             <div className="bg-amber-50/80 border border-amber-200 rounded-sm p-3.5 flex items-start gap-2.5 text-[10px] text-amber-950 avoid-break">
               <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
@@ -766,9 +837,9 @@ export default function FreeBriefModal({
           <div className="no-print border-t border-slate-200 pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="text-xs text-slate-600">
               <strong className="text-[#0A0F1C]">
-                Ready for detailed engineering &amp; bankable financials?
+                Apply {NEXT_UPGRADE_PROMO_CODE} (10% Off) directly:
               </strong>{' '}
-              Upgrade this {beds}-bed profile directly without re-entering data.
+              Upgrade this {beds}-bed profile without re-entering data.
             </div>
             <div className="flex flex-wrap gap-2 shrink-0">
               <Link
@@ -781,22 +852,33 @@ export default function FreeBriefModal({
                 type="button"
                 onClick={() => {
                   onClose();
-                  onUpgrade('silver');
+                  onUpgrade('silver', NEXT_UPGRADE_PROMO_CODE);
                 }}
                 className="inline-flex items-center gap-1 px-3.5 py-2 rounded-sm bg-[#0A0F1C] text-white font-mono text-[10px] font-bold uppercase hover:bg-slate-800"
               >
-                Silver DPR
+                Silver (10% Off)
                 <ArrowRight className="w-3 h-3" />
               </button>
               <button
                 type="button"
                 onClick={() => {
                   onClose();
-                  onUpgrade('gold');
+                  onUpgrade('gold', NEXT_UPGRADE_PROMO_CODE);
                 }}
                 className="inline-flex items-center gap-1 px-3.5 py-2 rounded-sm bg-[#C6A85A] text-[#0A0F1C] font-mono text-[10px] font-bold uppercase hover:bg-[#d8be73]"
               >
-                Gold Bank-Ready
+                Gold (10% Off)
+                <ArrowRight className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onUpgrade('platinum', NEXT_UPGRADE_PROMO_CODE);
+                }}
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-sm bg-[#00A8A8] text-[#0A0F1C] font-mono text-[10px] font-bold uppercase hover:bg-[#00c2c2]"
+              >
+                Platinum OS (10% Off)
                 <ArrowRight className="w-3 h-3" />
               </button>
             </div>
