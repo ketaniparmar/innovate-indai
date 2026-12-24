@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AppHeader from '@/components/AppHeader';
 import FreeBriefModal from '@/components/FreeBriefModal';
+import FreeDprLeadModal, { type FreeDprLeadData } from '@/components/FreeDprLeadModal';
 import { useHospitalStore, computeDerivedSnapshot } from '@/lib/store';
 import { DPR_TIERS, TURNKEY_CONSULTANCY } from '@/lib/dprTiers';
 import {
@@ -65,6 +66,8 @@ export default function AiDprGeneratorPage() {
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
   const [quote, setQuote] = useState<QuoteResult | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [showLeadModal, setShowLeadModal] = useState(false);
+  const [leadInfo, setLeadInfo] = useState<FreeDprLeadData | null>(null);
   const [showFreeBrief, setShowFreeBrief] = useState(false);
 
   const fetchServerQuote = async (tierId: string, interval: BillingInterval) => {
@@ -101,7 +104,11 @@ export default function AiDprGeneratorPage() {
 
     if (tierId === 'free') {
       setQuote(null);
-      setShowFreeBrief(true);
+      if (leadInfo) {
+        setShowFreeBrief(true);
+      } else {
+        setShowLeadModal(true);
+      }
       return;
     }
 
@@ -421,11 +428,26 @@ export default function AiDprGeneratorPage() {
         </section>
       </main>
 
+      <FreeDprLeadModal
+        open={showLeadModal}
+        onClose={() => setShowLeadModal(false)}
+        defaultProfile={profile}
+        defaultBeds={snap.beds}
+        estimatedCapexInr={snap.totalCapex}
+        initialLead={leadInfo}
+        onSuccess={(lead) => {
+          setLeadInfo(lead);
+          setShowLeadModal(false);
+          setShowFreeBrief(true);
+        }}
+      />
+
       <FreeBriefModal
         open={showFreeBrief}
         onClose={() => setShowFreeBrief(false)}
         profile={profile}
         snap={snap}
+        leadInfo={leadInfo}
         onUpgrade={(tierId) => handleSelectTier(tierId)}
       />
     </div>
