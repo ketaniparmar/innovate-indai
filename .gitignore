@@ -6,3 +6,4 @@ dist/
 innovate-os/
 .env
 .env.local
+tsconfig.tsbuildinfo
