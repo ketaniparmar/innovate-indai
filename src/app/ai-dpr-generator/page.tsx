@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AppHeader from '@/components/AppHeader';
+import FreeBriefModal from '@/components/FreeBriefModal';
 import { useHospitalStore, computeDerivedSnapshot } from '@/lib/store';
 import { DPR_TIERS, TURNKEY_CONSULTANCY } from '@/lib/dprTiers';
 import {
@@ -64,6 +65,7 @@ export default function AiDprGeneratorPage() {
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
   const [quote, setQuote] = useState<QuoteResult | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [showFreeBrief, setShowFreeBrief] = useState(false);
 
   const fetchServerQuote = async (tierId: string, interval: BillingInterval) => {
     setLoadingTier(tierId);
@@ -98,7 +100,8 @@ export default function AiDprGeneratorPage() {
     setQuoteError(null);
 
     if (tierId === 'free') {
-      router.push('/dashboard');
+      setQuote(null);
+      setShowFreeBrief(true);
       return;
     }
 
@@ -156,12 +159,13 @@ export default function AiDprGeneratorPage() {
             >
               Edit Profile
             </Link>
-            <Link
-              href="/dashboard"
+            <button
+              type="button"
+              onClick={() => router.push('/dashboard')}
               className="px-4 py-2.5 rounded-sm bg-[#00A8A8] text-[#0A0F1C] font-mono font-bold text-[11px] uppercase tracking-wider hover:bg-[#00c2c2] transition-colors"
             >
               Open Workspace
-            </Link>
+            </button>
           </div>
         </section>
 
@@ -416,6 +420,14 @@ export default function AiDprGeneratorPage() {
           </p>
         </section>
       </main>
+
+      <FreeBriefModal
+        open={showFreeBrief}
+        onClose={() => setShowFreeBrief(false)}
+        profile={profile}
+        snap={snap}
+        onUpgrade={(tierId) => handleSelectTier(tierId)}
+      />
     </div>
   );
 }
