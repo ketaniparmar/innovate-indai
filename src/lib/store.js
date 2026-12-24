@@ -102,7 +102,8 @@ export const useHospitalStore = create(
   persist(
     (set, get) => ({
       profile: { ...DEFAULT_PROFILE },
-      dprTier: 'free', // 'free' | 'silver' | 'gold' | 'platinum'
+      // Replace the existing dprTier line in initial state:
+dprTier: 'free', // 'free' | 'silver' | 'gold' | 'platinum'
       staleFlags: {
         boq: false,
         compliance: false,
